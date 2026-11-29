@@ -81,9 +81,27 @@ class ConfigManager:
 
         self.ruta_propiedades.write_text("\n".join(nuevas_lineas) + "\n", encoding="utf-8")
 
-    def obtener_resumen_ajustes(self) -> dict:
-        """Devuelve los ajustes más comunes en formato amigable para el panel."""
+    def obtener_resumen_ajustes(self, motor: str = "") -> dict:
+        """Devuelve los ajustes más comunes en formato amigable para el panel según el motor."""
         props = self.leer_propiedades()
+        es_bedrock = (motor or "").lower().strip() == "bedrock"
+
+        if es_bedrock:
+            return {
+                "server_port": int(props.get("server-port", 19132)),
+                "server_portv6": int(props.get("server-portv6", 19133)),
+                "motd": props.get("server-name", props.get("motd", "Dedicated Server")),
+                "max_players": int(props.get("max-players", 10)),
+                "difficulty": props.get("difficulty", "easy"),
+                "gamemode": props.get("gamemode", "survival"),
+                "online_mode": props.get("online-mode", "true").lower() == "true",
+                "pvp": props.get("pvp", "true").lower() == "true",
+                "white_list": props.get("allow-list", props.get("white-list", "false")).lower() == "true",
+                "allow_cheats": props.get("allow-cheats", "false").lower() == "true",
+                "view_distance": int(props.get("view-distance", 32)),
+                "level_seed": props.get("level-seed", ""),
+            }
+
         return {
             "server_port": int(props.get("server-port", 25565)),
             "motd": props.get("motd", "A Minecraft Server"),

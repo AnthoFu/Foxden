@@ -467,10 +467,10 @@ def configurar_rutas(
     @enrutador_app.get("/config")
     async def obtener_configuracion():
         """Devuelve la configuración consolidada del servidor y del panel."""
-        resumen = config_mgr.obtener_resumen_ajustes()
         todas_las_propiedades = config_mgr.leer_propiedades()
         objetivo = settings_mgr.obtener("target_jar", "server.jar")
         motor = settings_mgr.obtener("installed_engine", "")
+        resumen = config_mgr.obtener_resumen_ajustes(motor=motor)
         return {
             "summary": resumen,
             "all_properties": todas_las_propiedades,

@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from app.core.config import ConfigManager
 from app.core.installer import ServerInstaller
 from app.core.process import MinecraftProcess
 from app.api.routes import detectar_informacion_software
@@ -104,6 +105,24 @@ class TestBedrockInstaller(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(MinecraftProcess._es_linea_servidor_listo("[2026-11-29 12:00:00:000 INFO] Server started."))
         self.assertTrue(MinecraftProcess._es_linea_servidor_listo('[12:00:00 INFO]: Done (2.341s)! For help, type "help"'))
         self.assertFalse(MinecraftProcess._es_linea_servidor_listo("[INFO] Starting Server"))
+
+    def test_config_manager_resumen_bedrock(self) -> None:
+        cfg = ConfigManager(server_dir=self.server_dir)
+        cfg.actualizar_propiedades({
+            "server-name": "Foxden Bedrock",
+            "server-port": "19132",
+            "server-portv6": "19133",
+            "allow-list": "true",
+            "allow-cheats": "true",
+            "max-players": "15",
+        })
+        resumen = cfg.obtener_resumen_ajustes(motor="bedrock")
+        self.assertEqual(resumen["motd"], "Foxden Bedrock")
+        self.assertEqual(resumen["server_port"], 19132)
+        self.assertEqual(resumen["server_portv6"], 19133)
+        self.assertTrue(resumen["white_list"])
+        self.assertTrue(resumen["allow_cheats"])
+        self.assertEqual(resumen["max_players"], 15)
 
 
 if __name__ == "__main__":
