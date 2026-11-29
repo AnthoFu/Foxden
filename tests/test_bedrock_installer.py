@@ -1,0 +1,110 @@
+"""
+Pruebas unitarias para el soporte de instalación de Minecraft Bedrock (BDS) en ServerInstaller.
+"""
+
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from app.core.installer import ServerInstaller
+from app.core.process import MinecraftProcess
+from app.api.routes import detectar_informacion_software
+
+
+class TestBedrockInstaller(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.server_dir = Path(self.temp_dir.name) / "servidor_minecraft"
+        self.server_dir.mkdir(parents=True, exist_ok=True)
+        self.installer = ServerInstaller(server_dir=self.server_dir)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_extraer_version_bedrock(self) -> None:
+        url = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.66.1.zip"
+        self.assertEqual(ServerInstaller._extraer_version_bedrock(url), "1.26.66.1")
+        self.assertEqual(ServerInstaller._extraer_version_bedrock("https://example.com/other.zip"), "latest")
+
+    async def test_obtener_versiones_bedrock(self) -> None:
+        enlaces_mock = [
+            {
+                "downloadType": "serverBedrockWindows",
+                "downloadUrl": "https://www.minecraft.net/bedrockdedicatedserver/bin-win/bedrock-server-1.26.66.1.zip",
+            },
+            {
+                "downloadType": "serverBedrockLinux",
+                "downloadUrl": "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.66.1.zip",
+            },
+            {
+                "downloadType": "serverBedrockPreviewWindows",
+                "downloadUrl": "https://www.minecraft.net/bedrockdedicatedserver/bin-win-preview/bedrock-server-1.26.70.26.zip",
+            },
+            {
+                "downloadType": "serverBedrockPreviewLinux",
+                "downloadUrl": "https://www.minecraft.net/bedrockdedicatedserver/bin-linux-preview/bedrock-server-1.26.70.26.zip",
+            },
+        ]
+
+        with patch.object(self.installer, "obtener_enlaces_bedrock", new=AsyncMock(return_value=enlaces_mock)):
+            estables = await self.installer.obtener_versiones("bedrock", incluir_snapshots=False)
+            self.assertEqual(estables, ["1.26.66.1"])
+
+            con_preview = await self.installer.obtener_versiones("bedrock", incluir_snapshots=True)
+            self.assertEqual(con_preview, ["1.26.66.1", "1.26.70.26 (Preview)"])
+
+    def test_extraer_zip_bedrock_preserva_config_y_mundos(self) -> None:
+        ruta_props = self.server_dir / "server.properties"
+        ruta_props.write_text("server-name=Mi Mundo\n", encoding="utf-8")
+
+        ruta_mundo = self.server_dir / "worlds" / "Bedrock level" / "level.dat"
+        ruta_mundo.parent.mkdir(parents=True, exist_ok=True)
+        ruta_mundo.write_bytes(b"ORIGINAL_WORLD")
+
+        ruta_zip = self.server_dir / "test_bedrock.zip"
+        with zipfile.ZipFile(ruta_zip, "w") as zf:
+            zf.writestr("bedrock_server", "BINARIO")
+            zf.writestr("server.properties", "server-name=Default\n")
+            zf.writestr("worlds/Bedrock level/level.dat", b"OVERWRITE")
+            zf.writestr("behavior_packs/vanilla/manifest.json", "{}")
+
+        self.installer._extraer_zip_bedrock(ruta_zip)
+
+        self.assertEqual(ruta_props.read_text(encoding="utf-8"), "server-name=Mi Mundo\n")
+        self.assertEqual(ruta_mundo.read_bytes(), b"ORIGINAL_WORLD")
+        self.assertTrue((self.server_dir / "bedrock_server").exists())
+        self.assertTrue((self.server_dir / "behavior_packs" / "vanilla" / "manifest.json").exists())
+
+    def test_extraer_zip_bedrock_bloquea_zip_slip(self) -> None:
+        ruta_zip = self.server_dir / "malicioso.zip"
+        with zipfile.ZipFile(ruta_zip, "w") as zf:
+            zf.writestr("../escape.txt", "malicioso")
+
+        with self.assertRaises(RuntimeError):
+            self.installer._extraer_zip_bedrock(ruta_zip)
+
+    def test_deteccion_instalacion_y_listado_bedrock(self) -> None:
+        self.assertFalse(self.installer.esta_servidor_instalado())
+        (self.server_dir / "bedrock_server").write_text("bin", encoding="utf-8")
+        self.assertTrue(self.installer.esta_servidor_instalado())
+        self.assertIn("bedrock_server", self.installer.listar_jars_instalados())
+
+    def test_deteccion_software_bedrock(self) -> None:
+        (self.server_dir / "bedrock_server").write_text("bin", encoding="utf-8")
+        info = detectar_informacion_software(self.server_dir, "bedrock_server", motor_instalado="bedrock")
+        self.assertEqual(info["type"], "bedrock")
+        self.assertEqual(info["runner"], "bedrock_server")
+
+        info_inferida = detectar_informacion_software(self.server_dir, "bedrock_server")
+        self.assertEqual(info_inferida["type"], "bedrock")
+
+    def test_senal_servidor_listo_bedrock_y_java(self) -> None:
+        self.assertTrue(MinecraftProcess._es_linea_servidor_listo("[2026-11-29 12:00:00:000 INFO] Server started."))
+        self.assertTrue(MinecraftProcess._es_linea_servidor_listo('[12:00:00 INFO]: Done (2.341s)! For help, type "help"'))
+        self.assertFalse(MinecraftProcess._es_linea_servidor_listo("[INFO] Starting Server"))
+
+
+if __name__ == "__main__":
+    unittest.main()

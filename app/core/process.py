@@ -90,6 +90,17 @@ class MinecraftProcess:
         self._reader_task = asyncio.create_task(self._leer_salida())
         return True
 
+    @staticmethod
+    def _es_linea_servidor_listo(linea: str) -> bool:
+        """Detecta si una línea de consola indica que el servidor Java o Bedrock está listo."""
+        if 'Done (' in linea and ')! For help, type "help"' in linea:
+            return True
+        if "Timings Reset" in linea:
+            return True
+        if "Server started." in linea:
+            return True
+        return False
+
     async def _leer_salida(self) -> None:
         """Lee continuamente la salida estándar y de error del proceso de Minecraft."""
         if not self.process or not self.process.stdout:
@@ -103,9 +114,9 @@ class MinecraftProcess:
             linea = line_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
             self._transmitir_registro(linea)
 
-            # Detectar señal de servidor listo
+            # Detectar señal de servidor listo (Java o Bedrock)
             if self.state == ProcessState.STARTING:
-                if 'Done (' in linea and ')! For help, type "help"' in linea or "Timings Reset" in linea:
+                if self._es_linea_servidor_listo(linea):
                     self.state = ProcessState.RUNNING
                     self._transmitir_registro("[FOXDEN] ¡El servidor está EN LÍNEA y listo para recibir jugadores!")
                     if self.on_server_ready:

@@ -6,9 +6,11 @@ Minecraft Forge y NeoForge.
 
 import asyncio
 import os
+import platform
 import re
 import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional
 import httpx
@@ -26,6 +28,7 @@ class ServerInstaller:
     URL_MAVEN_META_NEOFORGE = "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml"
     URL_MAVEN_NEOFORGE = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
     URL_NEOFORGE_LEGADO_1201 = "https://maven.neoforged.net/releases/net/neoforged/forge"
+    URL_ENLACES_BEDROCK = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"
 
     # Alias para compatibilidad
     MOJANG_MANIFEST_URL = URL_MANIFIESTO_MOJANG
@@ -35,6 +38,14 @@ class ServerInstaller:
     NEOFORGE_MAVEN_META = URL_MAVEN_META_NEOFORGE
     NEOFORGE_MAVEN_BASE = URL_MAVEN_NEOFORGE
     NEOFORGE_LEGACY_1201_BASE = URL_NEOFORGE_LEGADO_1201
+    BEDROCK_LINKS_URL = URL_ENLACES_BEDROCK
+
+    ARCHIVOS_PRESERVADOS_BEDROCK = {
+        "server.properties",
+        "allowlist.json",
+        "whitelist.json",
+        "permissions.json",
+    }
 
     def __init__(self, server_dir: Path, jdk_manager: Optional[JdkManager] = None) -> None:
         self.server_dir = Path(server_dir).resolve()
@@ -43,6 +54,7 @@ class ServerInstaller:
         self._forge_promos_cache: Optional[dict] = None
         self._neoforge_manifest_cache: Optional[Dict[str, str]] = None
         self._neoforge_builds_cache: Optional[Dict[str, List[str]]] = None
+        self._bedrock_links_cache: Optional[List[Dict[str, str]]] = None
 
     @staticmethod
     def _clave_version_semver(v: str) -> List[int]:
@@ -148,6 +160,59 @@ class ServerInstaller:
         limpia = mc_version.strip()
         return self._neoforge_builds_cache.get(limpia, []) if self._neoforge_builds_cache else []
 
+    @staticmethod
+    def _plataforma_bedrock() -> str:
+        """Devuelve 'Windows' o 'Linux' según el sistema operativo actual."""
+        return "Windows" if platform.system().lower().startswith("win") else "Linux"
+
+    @staticmethod
+    def _extraer_version_bedrock(url: str) -> str:
+        """Extrae el número de versión desde la URL oficial del ZIP de Bedrock."""
+        coincidencia = re.search(r"bedrock-server-([0-9.]+)\.zip", url)
+        return coincidencia.group(1) if coincidencia else "latest"
+
+    async def obtener_enlaces_bedrock(self) -> List[Dict[str, str]]:
+        """Obtiene los enlaces oficiales de descarga de Minecraft Bedrock Dedicated Server."""
+        if self._bedrock_links_cache is None:
+            async with httpx.AsyncClient(
+                timeout=15.0,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; Foxden/1.0)"},
+            ) as cliente:
+                res = await cliente.get(self.URL_ENLACES_BEDROCK)
+                res.raise_for_status()
+                datos = res.json()
+                self._bedrock_links_cache = datos.get("result", {}).get("links", [])
+        return self._bedrock_links_cache
+
+    def _extraer_zip_bedrock(self, ruta_zip: Path) -> None:
+        """Extrae el ZIP de Bedrock preservando mundos y archivos de configuración existentes."""
+        raiz_destino = self.server_dir.resolve()
+        with zipfile.ZipFile(ruta_zip, "r") as zf:
+            for miembro in zf.infolist():
+                nombre_relativo = miembro.filename.lstrip("/\\")
+                if not nombre_relativo:
+                    continue
+
+                ruta_objetivo = (raiz_destino / nombre_relativo).resolve()
+                if ruta_objetivo != raiz_destino and raiz_destino not in ruta_objetivo.parents:
+                    raise RuntimeError(f"Entrada ZIP insegura detectada: {miembro.filename}")
+
+                # Preservar mundos y configuraciones previas si ya existen
+                normalizado = nombre_relativo.replace("\\", "/")
+                es_preservado = (
+                    normalizado in self.ARCHIVOS_PRESERVADOS_BEDROCK
+                    or normalizado.startswith("worlds/")
+                )
+                if es_preservado and ruta_objetivo.exists():
+                    continue
+
+                if miembro.is_dir():
+                    ruta_objetivo.mkdir(parents=True, exist_ok=True)
+                else:
+                    ruta_objetivo.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(miembro, "r") as origen, open(ruta_objetivo, "wb") as destino:
+                        shutil.copyfileobj(origen, destino)
+
     async def obtener_versiones(self, tipo_servidor: str = "vanilla", incluir_snapshots: bool = False) -> List[str]:
         """Obtiene las versiones disponibles según el tipo de servidor (vanilla, fabric, forge, neoforge)."""
         tipo_servidor = tipo_servidor.lower()
@@ -200,8 +265,30 @@ class ServerInstaller:
 
                 return sorted(versiones_crudas, key=clave_orden_forge, reverse=True)
 
+            elif tipo_servidor == "bedrock":
+                enlaces = await self.obtener_enlaces_bedrock()
+                plataforma = self._plataforma_bedrock()
+                tipo_estable = f"serverBedrock{plataforma}"
+                tipo_preview = f"serverBedrockPreview{plataforma}"
+
+                versiones_bedrock: List[str] = []
+                enlace_estable = next((l for l in enlaces if l.get("downloadType") == tipo_estable), None)
+                if enlace_estable and enlace_estable.get("downloadUrl"):
+                    versiones_bedrock.append(self._extraer_version_bedrock(enlace_estable["downloadUrl"]))
+
+                if incluir_snapshots:
+                    enlace_preview = next((l for l in enlaces if l.get("downloadType") == tipo_preview), None)
+                    if enlace_preview and enlace_preview.get("downloadUrl"):
+                        ver_preview = self._extraer_version_bedrock(enlace_preview["downloadUrl"])
+                        versiones_bedrock.append(f"{ver_preview} (Preview)")
+
+                return versiones_bedrock
+
         except Exception:
             pass
+
+        if tipo_servidor == "bedrock":
+            return []
 
         return ["26.3", "26.2", "26.1", "1.21.4", "1.21.3", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2"]
 
@@ -362,6 +449,44 @@ class ServerInstaller:
 
                 return ruta_destino
 
+            elif tipo_servidor == "bedrock":
+                enlaces = await self.obtener_enlaces_bedrock()
+                plataforma = self._plataforma_bedrock()
+                es_preview = "preview" in version.lower()
+                tipo_enlace = f"serverBedrockPreview{plataforma}" if es_preview else f"serverBedrock{plataforma}"
+
+                enlace = next((l for l in enlaces if l.get("downloadType") == tipo_enlace), None)
+                if not enlace or not enlace.get("downloadUrl"):
+                    raise RuntimeError(f"No se encontró descarga oficial de Bedrock para {plataforma} ({version}).")
+
+                ruta_zip = self.server_dir / "bedrock-server.zip"
+                headers_bedrock = {"User-Agent": "Mozilla/5.0 (compatible; Foxden/1.0)"}
+
+                try:
+                    async with cliente.stream("GET", enlace["downloadUrl"], headers=headers_bedrock) as respuesta:
+                        respuesta.raise_for_status()
+                        with open(ruta_zip, "wb") as f:
+                            async for bloque in respuesta.aiter_bytes(chunk_size=65536):
+                                f.write(bloque)
+
+                    self._extraer_zip_bedrock(ruta_zip)
+                finally:
+                    if ruta_zip.exists():
+                        try:
+                            ruta_zip.unlink()
+                        except Exception:
+                            pass
+
+                nombre_ejecutable = "bedrock_server.exe" if plataforma == "Windows" else "bedrock_server"
+                ruta_ejecutable = self.server_dir / nombre_ejecutable
+                if not ruta_ejecutable.exists():
+                    raise RuntimeError(f"El paquete de Bedrock no contiene el ejecutable esperado: {nombre_ejecutable}")
+
+                if plataforma == "Linux":
+                    os.chmod(str(ruta_ejecutable), 0o755)
+
+                return ruta_ejecutable
+
             else:
                 raise ValueError(f"Tipo de servidor no soportado: {tipo_servidor}")
 
@@ -371,13 +496,15 @@ class ServerInstaller:
             return False
         if (self.server_dir / "run.sh").exists():
             return True
+        if (self.server_dir / "bedrock_server").exists() or (self.server_dir / "bedrock_server.exe").exists():
+            return True
         for jar in self.server_dir.glob("*.jar"):
             if not jar.name.endswith("installer.jar"):
                 return True
         return False
 
     def listar_jars_instalados(self) -> List[str]:
-        """Lista los archivos JAR o scripts de ejecución presentes en el directorio del servidor."""
+        """Lista los archivos JAR, scripts o binarios ejecutables presentes en el directorio del servidor."""
         if not self.server_dir.exists():
             return []
         archivos = []
@@ -385,6 +512,9 @@ class ServerInstaller:
             archivos.append(p.name)
         for p in self.server_dir.glob("run.sh"):
             archivos.append(p.name)
+        for nombre_bedrock in ("bedrock_server", "bedrock_server.exe"):
+            if (self.server_dir / nombre_bedrock).exists():
+                archivos.append(nombre_bedrock)
         return sorted(archivos)
 
     # Alias en inglés para compatibilidad

@@ -4,6 +4,7 @@ Provee endpoints para estado del servidor, consola, configuración, instalador,
 túnel público de Playit y alertas de Discord.
 """
 
+import os
 from pathlib import Path
 from typing import Dict, List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
@@ -41,6 +42,7 @@ class ConfigUpdateRequest(BaseModel):
     discord_webhook_url: Optional[str] = Field(default=None)
     discord_show_ip: Optional[bool] = Field(default=None)
     public_ip_alias: Optional[str] = Field(default=None)
+    edition: Optional[str] = Field(default=None, description="java o bedrock")
 
 
 class DiscordTestRequest(BaseModel):
@@ -63,7 +65,7 @@ class AuthLoginRequest(BaseModel):
 
 class DownloadVersionRequest(BaseModel):
     """Esquema de solicitud para descargar e instalar una versión de Minecraft."""
-    server_type: str = Field(default="vanilla", description="vanilla, fabric, forge o neoforge")
+    server_type: str = Field(default="vanilla", description="vanilla, fabric, forge, neoforge o bedrock")
     version: str = Field(..., description="Identificador de versión de Minecraft, ej. 26.2, 1.21.4")
     build: Optional[str] = Field(default=None, description="Compilación específica opcional (ej: 21.1.218)")
 
@@ -90,10 +92,13 @@ def detectar_informacion_software(
 ) -> dict:
     """Detecta el motor y la configuración activa del servidor de Minecraft instalado."""
     tiene_run_sh = (directorio_servidor / "run.sh").exists()
+    tiene_bedrock_linux = (directorio_servidor / "bedrock_server").exists()
+    tiene_bedrock_win = (directorio_servidor / "bedrock_server.exe").exists()
+    tiene_bedrock = tiene_bedrock_linux or tiene_bedrock_win
     tiene_objetivo = (directorio_servidor / archivo_objetivo).exists() if archivo_objetivo else False
     tiene_algun_jar = any(p.is_file() and not p.name.endswith("installer.jar") for p in directorio_servidor.glob("*.jar")) if directorio_servidor.exists() else False
 
-    if not tiene_run_sh and not tiene_objetivo and not tiene_algun_jar:
+    if not tiene_run_sh and not tiene_objetivo and not tiene_algun_jar and not tiene_bedrock:
         return {
             "name": "Sin motor instalado",
             "icon": "📦",
@@ -103,9 +108,18 @@ def detectar_informacion_software(
         }
 
     motor = (motor_instalado or "").lower().strip()
+    binario_bedrock_defecto = "bedrock_server.exe" if tiene_bedrock_win else "bedrock_server"
 
     # Si se conoce explícitamente el motor instalado, se respeta con máxima prioridad
-    if motor == "vanilla":
+    if motor == "bedrock":
+        return {
+            "name": "Minecraft Bedrock (BDS)",
+            "icon": "🪨",
+            "type": "bedrock",
+            "runner": archivo_objetivo if archivo_objetivo else binario_bedrock_defecto,
+            "description": "Servidor oficial nativo de Minecraft Bedrock Edition",
+        }
+    elif motor == "vanilla":
         return {
             "name": "Minecraft Vanilla (Oficial)",
             "icon": "🌱",
@@ -140,6 +154,15 @@ def detectar_informacion_software(
 
     # Inferencia secundaria basada en el archivo_objetivo activo
     objetivo_minus = (archivo_objetivo or "").lower()
+
+    if "bedrock_server" in objetivo_minus or (tiene_bedrock and not tiene_objetivo):
+        return {
+            "name": "Minecraft Bedrock (BDS)",
+            "icon": "🪨",
+            "type": "bedrock",
+            "runner": archivo_objetivo if "bedrock_server" in objetivo_minus else binario_bedrock_defecto,
+            "description": "Servidor oficial nativo de Minecraft Bedrock Edition",
+        }
 
     if archivo_objetivo == "run.sh" or (tiene_run_sh and not tiene_objetivo):
         es_neoforge = False
@@ -303,6 +326,7 @@ def configurar_rutas(
         motor = settings_mgr.obtener("installed_engine", "")
         metricas["target_jar"] = objetivo
         metricas["installed_engine"] = motor
+        metricas["edition"] = settings_mgr.obtener("edition", "")
         metricas["min_ram_gb"] = settings_mgr.obtener("min_ram_gb", 2)
         metricas["max_ram_gb"] = settings_mgr.obtener("max_ram_gb", 4)
         metricas["software_info"] = detectar_informacion_software(
@@ -351,45 +375,65 @@ def configurar_rutas(
 
     @enrutador_app.post("/server/start")
     async def iniciar_servidor():
-        """Inicia el servidor de Minecraft previa verificación de instalación y JDK."""
+        """Inicia el servidor de Minecraft previa verificación de instalación y JDK (Java) o binario nativo (Bedrock)."""
         if not installer.esta_servidor_instalado():
             raise HTTPException(
                 status_code=400,
                 detail="Debes configurar e instalar al menos un motor de Minecraft desde la pestaña 'Versiones e Instalador' antes de iniciar el servidor.",
             )
 
-        config_mgr.asegurar_eula_aceptado()
-
-        min_ram = settings_mgr.obtener("min_ram_gb", 2)
-        max_ram = settings_mgr.obtener("max_ram_gb", 4)
         objetivo = settings_mgr.obtener("target_jar", "server.jar")
-        version_instalada = settings_mgr.obtener("installed_version", "")
+        motor_actual = (settings_mgr.obtener("installed_engine", "") or "").lower().strip()
+        es_bedrock = motor_actual == "bedrock" or objetivo in ("bedrock_server", "bedrock_server.exe")
 
-        # Seleccionar mejor JDK
-        ruta_jdk_seleccionada = settings_mgr.obtener("selected_jdk")
-        if ruta_jdk_seleccionada and ruta_jdk_seleccionada != "auto":
-            jdks = gestor_jdk.listar_jdks_instalados()
-            info_jdk = next((j for j in jdks if j["path"] == ruta_jdk_seleccionada), None)
-            if not info_jdk:
+        if es_bedrock:
+            bin_bedrock = objetivo if objetivo in ("bedrock_server", "bedrock_server.exe") else (
+                "bedrock_server.exe" if (installer.server_dir / "bedrock_server.exe").exists() else "bedrock_server"
+            )
+            ruta_bin = installer.server_dir / bin_bedrock
+            if not ruta_bin.exists():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"No se encontró el ejecutable de Bedrock ({bin_bedrock}) en {installer.server_dir}.",
+                )
+            entorno = os.environ.copy()
+            if os.name != "nt":
+                ld_actual = entorno.get("LD_LIBRARY_PATH", "")
+                entorno["LD_LIBRARY_PATH"] = f".:{ld_actual}" if ld_actual else "."
+            proceso.launch_command = [str(ruta_bin)]
+            info_jdk = {"name": "Nativo (Bedrock BDS)", "major": 0, "path": str(ruta_bin)}
+        else:
+            config_mgr.asegurar_eula_aceptado()
+
+            min_ram = settings_mgr.obtener("min_ram_gb", 2)
+            max_ram = settings_mgr.obtener("max_ram_gb", 4)
+            version_instalada = settings_mgr.obtener("installed_version", "")
+
+            # Seleccionar mejor JDK
+            ruta_jdk_seleccionada = settings_mgr.obtener("selected_jdk")
+            if ruta_jdk_seleccionada and ruta_jdk_seleccionada != "auto":
+                jdks = gestor_jdk.listar_jdks_instalados()
+                info_jdk = next((j for j in jdks if j["path"] == ruta_jdk_seleccionada), None)
+                if not info_jdk:
+                    info_jdk = gestor_jdk.obtener_mejor_jdk_para_version(version_instalada)
+            else:
                 info_jdk = gestor_jdk.obtener_mejor_jdk_para_version(version_instalada)
-        else:
-            info_jdk = gestor_jdk.obtener_mejor_jdk_para_version(version_instalada)
 
-        bin_java = info_jdk.get("path", "java")
-        entorno = gestor_jdk.construir_entorno_para_jdk(info_jdk)
+            bin_java = info_jdk.get("path", "java")
+            entorno = gestor_jdk.construir_entorno_para_jdk(info_jdk)
 
-        # Si el objetivo explícito es run.sh (Forge/NeoForge), invocar vía bash
-        if objetivo == "run.sh":
-            proceso.launch_command = ["bash", "run.sh"]
-        else:
-            proceso.launch_command = [
-                bin_java,
-                f"-Xms{min_ram}G",
-                f"-Xmx{max_ram}G",
-                "-jar",
-                objetivo,
-                "nogui",
-            ]
+            # Si el objetivo explícito es run.sh (Forge/NeoForge), invocar vía bash
+            if objetivo == "run.sh":
+                proceso.launch_command = ["bash", "run.sh"]
+            else:
+                proceso.launch_command = [
+                    bin_java,
+                    f"-Xms{min_ram}G",
+                    f"-Xmx{max_ram}G",
+                    "-jar",
+                    objetivo,
+                    "nogui",
+                ]
 
         exito = await proceso.iniciar(env=entorno)
         if not exito:
@@ -434,6 +478,7 @@ def configurar_rutas(
             "max_ram_gb": settings_mgr.obtener("max_ram_gb", 4),
             "target_jar": objetivo,
             "installed_engine": motor,
+            "edition": settings_mgr.obtener("edition", ""),
             "selected_jdk": settings_mgr.obtener("selected_jdk", "auto"),
             "discord_enabled": settings_mgr.obtener("discord_enabled", True),
             "discord_webhook_url": discord_notifier.webhook_url or "",
@@ -473,11 +518,19 @@ def configurar_rutas(
                 actualizaciones["installed_engine"] = "fabric"
             elif "neoforge" in jar_minus:
                 actualizaciones["installed_engine"] = "neoforge"
+            elif "bedrock_server" in jar_minus:
+                actualizaciones["installed_engine"] = "bedrock"
+                actualizaciones["edition"] = "bedrock"
             else:
                 actualizaciones["installed_engine"] = "vanilla"
 
         if solicitud.installed_engine is not None:
             actualizaciones["installed_engine"] = solicitud.installed_engine.lower()
+
+        if solicitud.edition is not None:
+            edicion_limpia = solicitud.edition.lower().strip()
+            if edicion_limpia in ("java", "bedrock"):
+                actualizaciones["edition"] = edicion_limpia
 
         if solicitud.selected_jdk is not None:
             actualizaciones["selected_jdk"] = solicitud.selected_jdk
@@ -533,8 +586,8 @@ def configurar_rutas(
 
     @enrutador_app.get("/installer/versions")
     async def obtener_versiones(
-        server_type: str = Query("vanilla", description="vanilla, fabric, forge, o neoforge"),
-        include_snapshots: bool = Query(False, description="Incluir versiones experimentales (snapshots)")
+        server_type: str = Query("vanilla", description="vanilla, fabric, forge, neoforge o bedrock"),
+        include_snapshots: bool = Query(False, description="Incluir versiones experimentales (snapshots/preview)")
     ):
         """Devuelve el catálogo de versiones descargables para el cargador seleccionado."""
         versiones = await installer.obtener_versiones(tipo_servidor=server_type, incluir_snapshots=include_snapshots)
@@ -563,13 +616,16 @@ def configurar_rutas(
                 solicitud.version,
                 build=solicitud.build
             )
-            config_mgr.asegurar_eula_aceptado()
             motor = solicitud.server_type.lower()
+            edicion = "bedrock" if motor == "bedrock" else "java"
+            if motor != "bedrock":
+                config_mgr.asegurar_eula_aceptado()
             version_guardada = f"{solicitud.version} ({solicitud.build})" if solicitud.build else solicitud.version
             settings_mgr.actualizar({
                 "target_jar": archivo_objetivo.name,
                 "installed_version": version_guardada,
                 "installed_engine": motor,
+                "edition": edicion,
             })
             info_software = detectar_informacion_software(
                 installer.server_dir,

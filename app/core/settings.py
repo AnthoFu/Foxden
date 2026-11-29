@@ -16,6 +16,7 @@ AJUSTES_PREDETERMINADOS = {
     "target_jar": "server.jar",
     "installed_version": "26.3",
     "installed_engine": "vanilla",
+    "edition": "",
     "selected_jdk": "auto",
     "discord_webhook_url": "",
     "discord_show_ip": True,
