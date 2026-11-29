@@ -21,6 +21,8 @@ AJUSTES_PREDETERMINADOS = {
     "discord_webhook_url": "",
     "discord_show_ip": True,
     "public_ip_alias": "",
+    "playit_nxs_token": "",
+    "playit_udp_address": "",
 }
 
 # Alias para compatibilidad

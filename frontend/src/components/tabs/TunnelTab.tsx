@@ -13,6 +13,10 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
   const [copied, setCopied] = useState<boolean>(false);
   const [customAlias, setCustomAlias] = useState<string>('');
   const [savingAlias, setSavingAlias] = useState<boolean>(false);
+  const [nxsToken, setNxsToken] = useState<string>('');
+  const [udpAddress, setUdpAddress] = useState<string>('');
+  const [savingNxs, setSavingNxs] = useState<boolean>(false);
+  const [nxsFeedback, setNxsFeedback] = useState<string | null>(null);
 
   const tunnel = status?.tunnel;
   const isBedrock = status?.installed_engine === 'bedrock' || status?.edition === 'bedrock' || status?.software_info?.type === 'bedrock';
@@ -24,6 +28,33 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
     const saved = localStorage.getItem('foxden_playit_alias') || '';
     setCustomAlias(saved);
   }, []);
+
+  useEffect(() => {
+    if (!isBedrock) return;
+    api.obtenerConfiguracion()
+      .then((cfg) => {
+        setNxsToken(cfg.playit_nxs_token || '');
+        setUdpAddress(cfg.playit_udp_address || '');
+      })
+      .catch(() => {});
+  }, [isBedrock]);
+
+  const manejarGuardarNxs = async () => {
+    setSavingNxs(true);
+    setNxsFeedback(null);
+    try {
+      await api.actualizarConfiguracion({
+        playit_nxs_token: nxsToken.trim(),
+        playit_udp_address: udpAddress.trim(),
+      });
+      setNxsFeedback('✓ Token NXS guardado. Reinicia el servidor Bedrock para activar WaterdogPE.');
+      onRefresh();
+    } catch (err: any) {
+      setNxsFeedback(`✗ Error: ${err.message}`);
+    } finally {
+      setSavingNxs(false);
+    }
+  };
 
   const manejarIniciarTunel = async () => {
     setLoadingAction(true);
@@ -290,6 +321,53 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
                 </>
               )}
             </p>
+          </div>
+        )}
+
+        {/* WaterdogPE + Playit NXS Config (Bedrock) */}
+        {isBedrock && (
+          <div className="mt-6 pt-5 border-t border-dark-700 space-y-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                Configuración WaterdogPE + Playit NetherNet (NXS)
+              </label>
+              <p className="text-xs text-slate-400 mt-1">
+                En tu túnel de Playit.gg haz clic en <strong>Configuration help → WaterdogPE → Show token</strong> y pega aquí tu token NXS y tu dirección UDP de juego:
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Token NXS (nxs.token)</label>
+                <input
+                  type="password"
+                  value={nxsToken}
+                  onChange={(e) => setNxsToken(e.target.value)}
+                  placeholder="Pega aquí el token NXS de Playit..."
+                  className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Dirección UDP de juego (Opcional)</label>
+                <input
+                  type="text"
+                  value={udpAddress}
+                  onChange={(e) => setUdpAddress(e.target.value)}
+                  placeholder="ej. 147.185.221.220:24897"
+                  className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-emerald-300">{nxsFeedback || ''}</span>
+              <button
+                type="button"
+                onClick={manejarGuardarNxs}
+                disabled={savingNxs}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                {savingNxs ? 'Guardando...' : 'Guardar Token NXS'}
+              </button>
+            </div>
           </div>
         )}
 

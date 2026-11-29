@@ -20,6 +20,7 @@ from app.core.mods import ModManager
 from app.core.process import MinecraftProcess
 from app.core.settings import SettingsManager
 from app.core.tunnel import PlayitTunnelManager
+from app.core.waterdog import WaterdogManager
 from app.version import __version__
 
 router = APIRouter(prefix="/api")
@@ -43,6 +44,8 @@ class ConfigUpdateRequest(BaseModel):
     discord_show_ip: Optional[bool] = Field(default=None)
     public_ip_alias: Optional[str] = Field(default=None)
     edition: Optional[str] = Field(default=None, description="java o bedrock")
+    playit_nxs_token: Optional[str] = Field(default=None, description="Token NXS de Playit para WaterdogPE")
+    playit_udp_address: Optional[str] = Field(default=None, description="Dirección UDP de Playit para WaterdogPE")
 
 
 class DiscordTestRequest(BaseModel):
@@ -244,6 +247,8 @@ def configurar_rutas(
 ) -> None:
     """Registra y enlaza todos los controladores de rutas REST de la aplicación."""
     gestor_jdk = JdkManager()
+    gestor_waterdog = WaterdogManager(installer.server_dir, jdk_manager=gestor_jdk)
+    gestor_waterdog.on_log = proceso._transmitir_registro
 
     @enrutador_app.get("/auth/status")
     async def obtener_estado_auth(request: Request):
@@ -338,6 +343,8 @@ def configurar_rutas(
         metricas["tunnel"] = tunnel_mgr.obtener_estado()
         metricas["discord_enabled"] = discord_notifier.enabled
         metricas["discord_configured"] = discord_notifier.esta_configurado()
+        metricas["playit_nxs_configured"] = bool((settings_mgr.obtener("playit_nxs_token", "") or "").strip())
+        metricas["waterdog_installed"] = gestor_waterdog.esta_instalado()
         metricas["app_version"] = __version__
         return metricas
 
@@ -402,13 +409,37 @@ def configurar_rutas(
                     status_code=400,
                     detail=f"No se encontró el ejecutable de Bedrock ({bin_bedrock}) en {installer.server_dir}.",
                 )
+
+            token_nxs = (settings_mgr.obtener("playit_nxs_token", "") or "").strip()
+            udp_addr = (settings_mgr.obtener("playit_udp_address", "") or "").strip()
+            usar_waterdog = bool(token_nxs and gestor_waterdog.esta_instalado())
+
+            if usar_waterdog:
+                config_mgr.actualizar_propiedades({
+                    "server-ip": "127.0.0.1",
+                    "server-port": "19142",
+                    "server-portv6": "19143",
+                    "server-udp-ports": "19142",
+                    "transport": "nethernet",
+                    "enable-lan-visibility": "false",
+                    "online-mode": "false",
+                })
+                resumen_bd = config_mgr.obtener_resumen_ajustes(motor="bedrock")
+                gestor_waterdog.generar_configuracion(
+                    motd=resumen_bd.get("motd", "Servidor Bedrock Foxden"),
+                    max_players=resumen_bd.get("max_players", 20),
+                    nxs_token=token_nxs,
+                    udp_address=udp_addr,
+                )
+
             entorno = os.environ.copy()
             if os.name != "nt":
                 ld_actual = entorno.get("LD_LIBRARY_PATH", "")
                 entorno["LD_LIBRARY_PATH"] = f".:{ld_actual}" if ld_actual else "."
             proceso.launch_command = [str(ruta_bin)]
-            info_jdk = {"name": "Nativo (Bedrock BDS)", "major": 0, "path": str(ruta_bin)}
+            info_jdk = {"name": "Nativo (Bedrock BDS + WaterdogPE)" if usar_waterdog else "Nativo (Bedrock BDS)", "major": 0, "path": str(ruta_bin)}
         else:
+            usar_waterdog = False
             config_mgr.asegurar_eula_aceptado()
 
             min_ram = settings_mgr.obtener("min_ram_gb", 2)
@@ -444,11 +475,14 @@ def configurar_rutas(
         exito = await proceso.iniciar(env=entorno)
         if not exito:
             raise HTTPException(status_code=400, detail="No se pudo iniciar el servidor o ya está en ejecución.")
+        if usar_waterdog:
+            await gestor_waterdog.iniciar()
         return {"status": "started", "metrics": proceso.obtener_metricas(), "jdk_used": info_jdk}
 
     @enrutador_app.post("/server/stop")
     async def detener_servidor():
-        """Detiene de forma limpia el servidor de Minecraft."""
+        """Detiene de forma limpia el servidor de Minecraft (y WaterdogPE si aplica)."""
+        await gestor_waterdog.detener()
         exito = await proceso.detener()
         if not exito:
             raise HTTPException(status_code=400, detail="El servidor no está en ejecución.")
@@ -457,9 +491,14 @@ def configurar_rutas(
     @enrutador_app.post("/server/restart")
     async def reiniciar_servidor():
         """Reinicia el servidor de Minecraft."""
+        await gestor_waterdog.detener()
         exito = await proceso.reiniciar()
         if not exito:
             raise HTTPException(status_code=400, detail="Error al reiniciar el servidor.")
+        motor_actual = (settings_mgr.obtener("installed_engine", "") or "").lower().strip()
+        token_nxs = (settings_mgr.obtener("playit_nxs_token", "") or "").strip()
+        if motor_actual == "bedrock" and token_nxs and gestor_waterdog.esta_instalado():
+            await gestor_waterdog.iniciar()
         return {"status": "restarted"}
 
     @enrutador_app.post("/server/command")
@@ -490,6 +529,8 @@ def configurar_rutas(
             "discord_webhook_url": discord_notifier.webhook_url or "",
             "discord_show_ip": discord_notifier.show_ip,
             "public_ip_alias": settings_mgr.obtener("public_ip_alias", ""),
+            "playit_nxs_token": settings_mgr.obtener("playit_nxs_token", ""),
+            "playit_udp_address": settings_mgr.obtener("playit_udp_address", ""),
             "software_info": detectar_informacion_software(
                 installer.server_dir, objetivo, motor_instalado=motor
             ),
@@ -552,6 +593,10 @@ def configurar_rutas(
             discord_notifier.show_ip = solicitud.discord_show_ip
         if solicitud.public_ip_alias is not None:
             actualizaciones["public_ip_alias"] = solicitud.public_ip_alias.strip()
+        if solicitud.playit_nxs_token is not None:
+            actualizaciones["playit_nxs_token"] = solicitud.playit_nxs_token.strip()
+        if solicitud.playit_udp_address is not None:
+            actualizaciones["playit_udp_address"] = solicitud.playit_udp_address.strip()
 
         if actualizaciones:
             settings_mgr.actualizar(actualizaciones)

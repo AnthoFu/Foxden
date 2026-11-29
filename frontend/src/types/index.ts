@@ -70,6 +70,8 @@ export interface ServerFullConfig {
   discord_webhook_url: string;
   discord_show_ip: boolean;
   public_ip_alias: string;
+  playit_nxs_token?: string;
+  playit_udp_address?: string;
   software_info: SoftwareInfo;
   tunnel: TunnelStatus;
 }

@@ -29,6 +29,7 @@ class ServerInstaller:
     URL_MAVEN_NEOFORGE = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
     URL_NEOFORGE_LEGADO_1201 = "https://maven.neoforged.net/releases/net/neoforged/forge"
     URL_ENLACES_BEDROCK = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"
+    URL_WATERDOG_PE = "https://github.com/WaterdogPE/WaterdogPE/releases/latest/download/Waterdog.jar"
 
     # Alias para compatibilidad
     MOJANG_MANIFEST_URL = URL_MANIFIESTO_MOJANG
@@ -484,6 +485,19 @@ class ServerInstaller:
 
                 if plataforma == "Linux":
                     os.chmod(str(ruta_ejecutable), 0o755)
+
+                # Descargar WaterdogPE en subcarpeta aislada para soporte de Playit NetherNet (NXS)
+                ruta_waterdog_dir = self.server_dir / "waterdog"
+                ruta_waterdog_dir.mkdir(parents=True, exist_ok=True)
+                ruta_waterdog_jar = ruta_waterdog_dir / "Waterdog.jar"
+                try:
+                    async with cliente.stream("GET", self.URL_WATERDOG_PE) as res_wd:
+                        res_wd.raise_for_status()
+                        with open(ruta_waterdog_jar, "wb") as f_wd:
+                            async for bloque in res_wd.aiter_bytes(chunk_size=65536):
+                                f_wd.write(bloque)
+                except Exception:
+                    pass
 
                 return ruta_ejecutable
 

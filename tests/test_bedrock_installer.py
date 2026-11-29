@@ -12,6 +12,7 @@ from app.core.config import ConfigManager
 from app.core.installer import ServerInstaller
 from app.core.process import MinecraftProcess
 from app.core.tunnel import PlayitTunnelManager
+from app.core.waterdog import WaterdogManager
 from app.api.routes import detectar_informacion_software
 
 
@@ -150,6 +151,22 @@ class TestBedrockInstaller(unittest.IsolatedAsyncioTestCase):
 
         await tun._procesar_linea_playit("woody-elegant.tun.ply.gg:19132 => 127.0.0.1:19132")
         self.assertEqual(tun.public_address, "woody-elegant.tun.ply.gg:19132")
+
+    def test_waterdog_generar_configuracion_nxs(self) -> None:
+        wd = WaterdogManager(server_dir=self.server_dir)
+        ruta_cfg = wd.generar_configuracion(
+            motd="Foxden Bedrock",
+            max_players=12,
+            nxs_token="tok_secreto_123",
+            udp_address="147.185.221.220:24897",
+        )
+        self.assertTrue(ruta_cfg.exists())
+        contenido = ruta_cfg.read_text(encoding="utf-8")
+        self.assertIn("address: 127.0.0.1:19142", contenido)
+        self.assertIn("mode: nxs", contenido)
+        self.assertIn("token: 'tok_secreto_123'", contenido)
+        self.assertIn("147.185.221.220:24897", contenido)
+        self.assertIn("endpoint: https://nethernet.playit.gg", contenido)
 
 
 if __name__ == "__main__":
