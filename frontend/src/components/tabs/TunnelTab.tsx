@@ -210,7 +210,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             <div className="flex items-center justify-between text-xs font-bold text-emerald-400 tracking-wider">
               <span>{isBedrock ? 'IP / DIRECCIÓN Y PUERTO DE CONEXIÓN (BEDROCK)' : 'DIRECCIÓN PÚBLICA DE CONEXIÓN'}</span>
               <a
-                href="https://playit.gg/manage/tunnels"
+                href="https://playit.gg/account/tunnels?view=tunnel-type&sort=age"
                 target="_blank"
                 rel="noreferrer"
                 className="text-xs font-medium text-slate-400 hover:text-white flex items-center gap-1"
@@ -269,7 +269,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
                   El túnel está activo. Puedes consultar tu dirección pública en el panel de playit.gg:
                 </p>
                 <a
-                  href="https://playit.gg/manage/tunnels"
+                  href="https://playit.gg/account/tunnels?view=tunnel-type&sort=age"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 font-semibold"
@@ -282,7 +282,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             <p className="text-[11px] text-slate-400">
               {isBedrock ? (
                 <>
-                  👉 En Minecraft Bedrock (teléfono/consola/PC), entra a <strong>Jugar &gt; Servidores &gt; Añadir servidor</strong> e ingresa la IP/Host y el Puerto asignado por Playit.gg (si no aparece el puerto aquí, cópialo de <code>playit.gg/manage/tunnels</code>).
+                  👉 En Minecraft Bedrock (teléfono/consola/PC), entra a <strong>Jugar &gt; Servidores &gt; Añadir servidor</strong> e ingresa la IP/Host y el Puerto asignado por Playit.gg (si no aparece el puerto aquí, cópialo de <code>playit.gg/account/tunnels</code>).
                 </>
               ) : (
                 <>

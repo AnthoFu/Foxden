@@ -307,9 +307,9 @@ class PlayitTunnelManager:
                     self.public_address = m.group(1)
                     self.state = "RUNNING"
                     return self.public_address
-                partes = linea.strip().split()
-                if len(partes) >= 4 and ("." in partes[-1] or ":" in partes[-1]):
-                    self.public_address = partes[-1]
+                m_ip = re.search(r"(\d{1,3}(?:\.\d{1,3}){3}:\d+)", linea)
+                if m_ip and not m_ip.group(1).startswith("127.") and not m_ip.group(1).startswith("0."):
+                    self.public_address = m_ip.group(1)
                     self.state = "RUNNING"
                     return self.public_address
         except Exception:
