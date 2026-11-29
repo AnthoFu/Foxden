@@ -113,7 +113,7 @@ class PlayitTunnelManager:
             self.claim_url = None
 
         minus = linea_limpia.lower()
-        if any(tok in minus for tok in ("tunnel running", "connection established", "registered", "control_feed")):
+        if any(tok in minus for tok in ("tunnel running", "connection established", "registered", "control_feed", "playit connected", "tunnels loaded")):
             self.state = "RUNNING"
             self.claim_url = None
             if not self.public_address and not self._refresh_attempted:
