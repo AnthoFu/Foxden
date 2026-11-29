@@ -25,6 +25,7 @@ class PlayitTunnelManager:
         self.base_dir = Path(base_dir).resolve()
         self.bin_dir = self.base_dir / "bin"
         self.config_file = self.base_dir / "playit.toml"
+        self.socket_file = self.base_dir / "playit.sock"
         self.version_file = self.bin_dir / ".playit_version"
         self.process: Optional[asyncio.subprocess.Process] = None
         self.state: str = "STOPPED"
@@ -107,7 +108,19 @@ class PlayitTunnelManager:
             self._refresh_attempted = False
             self.logs.append(f"[PLAYIT] Iniciando proceso de túnel con configuración: {self.config_file}")
 
-            cmd = [str(ruta_bin), "--secret-path", str(self.config_file)]
+            if self.socket_file.exists():
+                try:
+                    self.socket_file.unlink()
+                except Exception:
+                    pass
+
+            cmd = [
+                str(ruta_bin),
+                "--secret-path",
+                str(self.config_file),
+                "--socket-path",
+                str(self.socket_file),
+            ]
             try:
                 self.process = await asyncio.create_subprocess_exec(
                     *cmd,
