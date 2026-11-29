@@ -17,8 +17,9 @@ import httpx
 class PlayitTunnelManager:
     """Administrador del túnel de red Playit.gg."""
 
-    VERSION_PLAYIT = "2.0.2"
-    URL_RELEASES_PLAYIT = f"https://github.com/playit-cloud/playit-agent/releases/download/v{VERSION_PLAYIT}"
+    VERSION_PLAYIT = "2.0.2-cli"
+    TAG_PLAYIT = "2.0.2"
+    URL_RELEASES_PLAYIT = f"https://github.com/playit-cloud/playit-agent/releases/download/v{TAG_PLAYIT}"
     PLAYIT_RELEASES_URL = URL_RELEASES_PLAYIT
 
     def __init__(self, base_dir: Path) -> None:
@@ -63,7 +64,7 @@ class PlayitTunnelManager:
 
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         arquitectura = platform.machine().lower()
-        nombre_recurso = "playit-linux-aarch64" if "arm" in arquitectura or "aarch64" in arquitectura else "playit-linux-amd64"
+        nombre_recurso = "playit-cli-linux-aarch64" if "arm" in arquitectura or "aarch64" in arquitectura else "playit-cli-linux-amd64"
         url_descarga = f"{self.URL_RELEASES_PLAYIT}/{nombre_recurso}"
 
         self.logs.append(f"[PLAYIT] Descargando agente Playit v{self.VERSION_PLAYIT} desde {url_descarga}...")
@@ -108,18 +109,11 @@ class PlayitTunnelManager:
             self._refresh_attempted = False
             self.logs.append(f"[PLAYIT] Iniciando proceso de túnel con configuración: {self.config_file}")
 
-            if self.socket_file.exists():
-                try:
-                    self.socket_file.unlink()
-                except Exception:
-                    pass
-
             cmd = [
                 str(ruta_bin),
                 "--secret-path",
                 str(self.config_file),
-                "--socket-path",
-                str(self.socket_file),
+                "start",
             ]
             try:
                 self.process = await asyncio.create_subprocess_exec(
