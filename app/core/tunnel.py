@@ -17,13 +17,15 @@ import httpx
 class PlayitTunnelManager:
     """Administrador del túnel de red Playit.gg."""
 
-    URL_RELEASES_PLAYIT = "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26"
+    VERSION_PLAYIT = "2.0.2"
+    URL_RELEASES_PLAYIT = f"https://github.com/playit-cloud/playit-agent/releases/download/v{VERSION_PLAYIT}"
     PLAYIT_RELEASES_URL = URL_RELEASES_PLAYIT
 
     def __init__(self, base_dir: Path) -> None:
         self.base_dir = Path(base_dir).resolve()
         self.bin_dir = self.base_dir / "bin"
         self.config_file = self.base_dir / "playit.toml"
+        self.version_file = self.bin_dir / ".playit_version"
         self.process: Optional[asyncio.subprocess.Process] = None
         self.state: str = "STOPPED"
         self.claim_url: Optional[str] = None
@@ -43,8 +45,19 @@ class PlayitTunnelManager:
     binary_path = ruta_binario
 
     async def asegurar_binario_instalado(self) -> Path:
-        """Descarga e instala el binario oficial de playit si aún no está presente."""
-        if self.ruta_binario.exists() and os.access(str(self.ruta_binario), os.X_OK):
+        """Descarga e instala (o actualiza) el binario oficial de playit si no está en la versión requerida."""
+        version_actual = ""
+        if self.version_file.exists():
+            try:
+                version_actual = self.version_file.read_text(encoding="utf-8").strip()
+            except Exception:
+                version_actual = ""
+
+        if (
+            self.ruta_binario.exists()
+            and os.access(str(self.ruta_binario), os.X_OK)
+            and version_actual == self.VERSION_PLAYIT
+        ):
             return self.ruta_binario
 
         self.bin_dir.mkdir(parents=True, exist_ok=True)
@@ -52,7 +65,7 @@ class PlayitTunnelManager:
         nombre_recurso = "playit-linux-aarch64" if "arm" in arquitectura or "aarch64" in arquitectura else "playit-linux-amd64"
         url_descarga = f"{self.URL_RELEASES_PLAYIT}/{nombre_recurso}"
 
-        self.logs.append(f"[PLAYIT] Descargando agente Playit desde {url_descarga}...")
+        self.logs.append(f"[PLAYIT] Descargando agente Playit v{self.VERSION_PLAYIT} desde {url_descarga}...")
         async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as cliente:
             async with cliente.stream("GET", url_descarga) as res:
                 res.raise_for_status()
@@ -61,7 +74,11 @@ class PlayitTunnelManager:
                         f.write(bloque)
 
         os.chmod(str(self.ruta_binario), 0o755)
-        self.logs.append("[PLAYIT] Agente Playit instalado correctamente.")
+        try:
+            self.version_file.write_text(self.VERSION_PLAYIT, encoding="utf-8")
+        except Exception:
+            pass
+        self.logs.append(f"[PLAYIT] Agente Playit v{self.VERSION_PLAYIT} instalado correctamente.")
         return self.ruta_binario
 
     async def iniciar(self) -> bool:
