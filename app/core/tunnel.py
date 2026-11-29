@@ -17,7 +17,7 @@ import httpx
 class PlayitTunnelManager:
     """Administrador del túnel de red Playit.gg."""
 
-    VERSION_PLAYIT = "2.0.2-cli"
+    VERSION_PLAYIT = "2.0.2-dual"
     TAG_PLAYIT = "2.0.2"
     URL_RELEASES_PLAYIT = f"https://github.com/playit-cloud/playit-agent/releases/download/v{TAG_PLAYIT}"
     PLAYIT_RELEASES_URL = URL_RELEASES_PLAYIT
@@ -28,11 +28,13 @@ class PlayitTunnelManager:
         self.config_file = self.base_dir / "playit.toml"
         self.socket_file = self.base_dir / "playit.sock"
         self.version_file = self.bin_dir / ".playit_version"
+        self.daemon_process: Optional[asyncio.subprocess.Process] = None
         self.process: Optional[asyncio.subprocess.Process] = None
         self.state: str = "STOPPED"
         self.claim_url: Optional[str] = None
         self.public_address: Optional[str] = None
         self.logs: Deque[str] = deque(maxlen=200)
+        self._daemon_reader_task: Optional[asyncio.Task] = None
         self._reader_task: Optional[asyncio.Task] = None
         self._refreshing_addr: bool = False
         self._refresh_attempted: bool = False
@@ -40,14 +42,30 @@ class PlayitTunnelManager:
 
     @property
     def ruta_binario(self) -> Path:
-        """Ruta al ejecutable local de Playit."""
+        """Ruta al ejecutable CLI local de Playit."""
         return self.bin_dir / "playit"
+
+    @property
+    def ruta_daemon(self) -> Path:
+        """Ruta al demonio local playitd."""
+        return self.bin_dir / "playitd"
 
     # Alias de compatibilidad
     binary_path = ruta_binario
 
+    async def _descargar_binario(self, cliente: httpx.AsyncClient, recurso: str, destino: Path) -> None:
+        """Descarga un binario oficial de Playit y le asigna permisos de ejecución."""
+        url_descarga = f"{self.URL_RELEASES_PLAYIT}/{recurso}"
+        self.logs.append(f"[PLAYIT] Descargando {recurso} (v{self.TAG_PLAYIT})...")
+        async with cliente.stream("GET", url_descarga) as res:
+            res.raise_for_status()
+            with open(destino, "wb") as f:
+                async for bloque in res.aiter_bytes(65536):
+                    f.write(bloque)
+        os.chmod(str(destino), 0o755)
+
     async def asegurar_binario_instalado(self) -> Path:
-        """Descarga e instala (o actualiza) el binario oficial de playit si no está en la versión requerida."""
+        """Descarga e instala playitd y playit-cli v2.0.2 si no están en la versión requerida."""
         version_actual = ""
         if self.version_file.exists():
             try:
@@ -57,75 +75,133 @@ class PlayitTunnelManager:
 
         if (
             self.ruta_binario.exists()
+            and self.ruta_daemon.exists()
             and os.access(str(self.ruta_binario), os.X_OK)
+            and os.access(str(self.ruta_daemon), os.X_OK)
             and version_actual == self.VERSION_PLAYIT
         ):
             return self.ruta_binario
 
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         arquitectura = platform.machine().lower()
-        nombre_recurso = "playit-cli-linux-aarch64" if "arm" in arquitectura or "aarch64" in arquitectura else "playit-cli-linux-amd64"
-        url_descarga = f"{self.URL_RELEASES_PLAYIT}/{nombre_recurso}"
+        sufijo_arch = "linux-aarch64" if "arm" in arquitectura or "aarch64" in arquitectura else "linux-amd64"
 
-        self.logs.append(f"[PLAYIT] Descargando agente Playit v{self.VERSION_PLAYIT} desde {url_descarga}...")
-        async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as cliente:
-            async with cliente.stream("GET", url_descarga) as res:
-                res.raise_for_status()
-                with open(self.ruta_binario, "wb") as f:
-                    async for bloque in res.aiter_bytes(65536):
-                        f.write(bloque)
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as cliente:
+            await self._descargar_binario(cliente, f"playit-{sufijo_arch}", self.ruta_daemon)
+            await self._descargar_binario(cliente, f"playit-cli-{sufijo_arch}", self.ruta_binario)
 
-        os.chmod(str(self.ruta_binario), 0o755)
         try:
             self.version_file.write_text(self.VERSION_PLAYIT, encoding="utf-8")
         except Exception:
             pass
-        self.logs.append(f"[PLAYIT] Agente Playit v{self.VERSION_PLAYIT} instalado correctamente.")
+        self.logs.append(f"[PLAYIT] Agente Playit v{self.TAG_PLAYIT} (playitd + playit-cli) instalado.")
         return self.ruta_binario
 
+    async def _leer_salida_daemon(self) -> None:
+        """Lee la salida del demonio playitd y la agrega al historial de logs."""
+        proc = self.daemon_process
+        if not proc or not proc.stdout:
+            return
+        try:
+            while True:
+                line_bytes = await proc.stdout.readline()
+                if not line_bytes:
+                    break
+                linea = re.sub(r"\x1b\[[0-9;]*m", "", line_bytes.decode("utf-8", errors="replace").rstrip("\r\n"))
+                self.logs.append(linea)
+                if "tunnel running" in linea.lower() or "connection established" in linea.lower():
+                    self.state = "RUNNING"
+                    self.claim_url = None
+                    if not self.public_address and not self._refresh_attempted:
+                        self._refresh_attempted = True
+                        asyncio.create_task(self._refrescar_direccion_demorado())
+        except (asyncio.CancelledError, RuntimeError):
+            pass
+
     async def iniciar(self) -> bool:
-        """Inicia el proceso del túnel de Playit."""
+        """Inicia playitd y conecta playit-cli (setup si falta playit.toml, attach si ya existe)."""
         async with self._lock:
-            if self.state in ("RUNNING", "WAITING_CLAIM", "STARTING") and self.process and self.process.returncode is None:
+            if self.state in ("RUNNING", "WAITING_CLAIM", "STARTING") and self.daemon_process and self.daemon_process.returncode is None:
                 return True
 
-            if self._reader_task and not self._reader_task.done():
-                self._reader_task.cancel()
-                try:
-                    await asyncio.wait_for(self._reader_task, timeout=1.0)
-                except Exception:
-                    pass
-                self._reader_task = None
+            for tarea in (self._reader_task, self._daemon_reader_task):
+                if tarea and not tarea.done():
+                    tarea.cancel()
+                    try:
+                        await asyncio.wait_for(tarea, timeout=1.0)
+                    except Exception:
+                        pass
+            self._reader_task = None
+            self._daemon_reader_task = None
 
             try:
-                ruta_bin = await self.asegurar_binario_instalado()
+                ruta_cli = await self.asegurar_binario_instalado()
             except Exception as e:
-                self.logs.append(f"[PLAYIT] Error al instalar el binario: {e}")
+                self.logs.append(f"[PLAYIT] Error al instalar los binarios: {e}")
                 return False
+
+            if self.socket_file.exists():
+                try:
+                    self.socket_file.unlink()
+                except Exception:
+                    pass
 
             self.state = "STARTING"
             self.claim_url = None
             self.public_address = None
             self._refresh_attempted = False
-            self.logs.append(f"[PLAYIT] Iniciando proceso de túnel con configuración: {self.config_file}")
+            self.logs.append(f"[PLAYIT] Iniciando playitd con configuración: {self.config_file}")
 
-            cmd = [
-                str(ruta_bin),
+            cmd_daemon = [
+                str(self.ruta_daemon),
                 "--secret-path",
                 str(self.config_file),
-                "start",
+                "--socket-path",
+                str(self.socket_file),
             ]
             try:
-                self.process = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdin=asyncio.subprocess.PIPE,
+                self.daemon_process = await asyncio.create_subprocess_exec(
+                    *cmd_daemon,
+                    stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.STDOUT,
                     cwd=str(self.base_dir),
                 )
             except Exception as e:
                 self.state = "STOPPED"
-                self.logs.append(f"[PLAYIT] Error al iniciar el proceso: {e}")
+                self.logs.append(f"[PLAYIT] Error al iniciar playitd: {e}")
+                return False
+
+            self._daemon_reader_task = asyncio.create_task(self._leer_salida_daemon())
+
+            # Esperar a que playitd cree el socket IPC (hasta 5s)
+            for _ in range(25):
+                if self.socket_file.exists():
+                    break
+                if self.daemon_process.returncode is not None:
+                    self.state = "STOPPED"
+                    self.logs.append("[PLAYIT] playitd se detuvo inesperadamente.")
+                    return False
+                await asyncio.sleep(0.2)
+
+            subcomando = "attach" if self.config_file.exists() else "setup"
+            cmd_cli = [
+                str(ruta_cli),
+                "--stdout",
+                "--socket-path",
+                str(self.socket_file),
+                subcomando,
+            ]
+            try:
+                self.process = await asyncio.create_subprocess_exec(
+                    *cmd_cli,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    cwd=str(self.base_dir),
+                )
+            except Exception as e:
+                self.logs.append(f"[PLAYIT] Error al iniciar playit-cli ({subcomando}): {e}")
                 return False
 
             self._reader_task = asyncio.create_task(self._leer_salida_tunel())
@@ -192,10 +268,9 @@ class PlayitTunnelManager:
         try:
             proc = await asyncio.create_subprocess_exec(
                 str(self.ruta_binario),
-                "--secret-path",
-                str(self.config_file),
-                "tunnels",
-                "list",
+                "--socket-path",
+                str(self.socket_file),
+                "status",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(self.base_dir),
@@ -221,34 +296,47 @@ class PlayitTunnelManager:
         return self.public_address
 
     async def detener(self) -> bool:
-        """Detiene el proceso del túnel de Playit."""
+        """Detiene playit-cli y el demonio playitd."""
         async with self._lock:
-            if self.state == "STOPPED" or not self.process:
+            if self.state == "STOPPED" and not self.process and not self.daemon_process:
                 return False
 
             self.state = "STOPPING"
-            if self._reader_task and not self._reader_task.done():
-                self._reader_task.cancel()
+            for tarea in (self._reader_task, self._daemon_reader_task):
+                if tarea and not tarea.done():
+                    tarea.cancel()
+                    try:
+                        await asyncio.wait_for(tarea, timeout=1.0)
+                    except Exception:
+                        pass
+            self._reader_task = None
+            self._daemon_reader_task = None
+
+            for p in (self.process, self.daemon_process):
+                if p and p.returncode is None:
+                    try:
+                        p.terminate()
+                        await asyncio.wait_for(p.wait(), timeout=5.0)
+                    except Exception:
+                        try:
+                            p.kill()
+                        except Exception:
+                            pass
+
+            if self.socket_file.exists():
                 try:
-                    await asyncio.wait_for(self._reader_task, timeout=1.0)
+                    self.socket_file.unlink()
                 except Exception:
                     pass
-                self._reader_task = None
-
-            try:
-                self.process.terminate()
-                await asyncio.wait_for(self.process.wait(), timeout=5.0)
-            except Exception:
-                if self.process:
-                    self.process.kill()
 
             self.state = "STOPPED"
             self.process = None
+            self.daemon_process = None
             return True
 
     async def reiniciar_configuracion(self) -> bool:
         """Detiene el túnel y elimina playit.toml para permitir vincular un agente desde cero."""
-        if self.state != "STOPPED" or self.process is not None:
+        if self.state != "STOPPED" or self.process is not None or self.daemon_process is not None:
             await self.detener()
 
         async with self._lock:
