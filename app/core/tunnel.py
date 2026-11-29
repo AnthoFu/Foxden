@@ -97,8 +97,31 @@ class PlayitTunnelManager:
         self.logs.append(f"[PLAYIT] Agente Playit v{self.TAG_PLAYIT} (playitd + playit-cli) instalado.")
         return self.ruta_binario
 
+    async def _procesar_linea_playit(self, linea_limpia: str) -> None:
+        """Analiza una línea de salida de playitd/playit-cli para actualizar estado, claim_url e IP."""
+        self.logs.append(linea_limpia)
+
+        match_claim = re.search(r"https://playit\.gg/claim/[a-zA-Z0-9]+", linea_limpia)
+        if match_claim:
+            self.claim_url = match_claim.group(0)
+            self.state = "WAITING_CLAIM"
+
+        match_dir = re.search(r"([a-zA-Z0-9\-\.]+\.(?:ply\.gg|playit\.gg)(?::\d+)?)", linea_limpia)
+        if match_dir:
+            self.public_address = match_dir.group(1)
+            self.state = "RUNNING"
+            self.claim_url = None
+
+        minus = linea_limpia.lower()
+        if any(tok in minus for tok in ("tunnel running", "connection established", "registered", "control_feed")):
+            self.state = "RUNNING"
+            self.claim_url = None
+            if not self.public_address and not self._refresh_attempted:
+                self._refresh_attempted = True
+                asyncio.create_task(self._refrescar_direccion_demorado())
+
     async def _leer_salida_daemon(self) -> None:
-        """Lee la salida del demonio playitd y la agrega al historial de logs."""
+        """Lee la salida del demonio playitd y actualiza el estado cuando termina."""
         proc = self.daemon_process
         if not proc or not proc.stdout:
             return
@@ -108,15 +131,18 @@ class PlayitTunnelManager:
                 if not line_bytes:
                     break
                 linea = re.sub(r"\x1b\[[0-9;]*m", "", line_bytes.decode("utf-8", errors="replace").rstrip("\r\n"))
-                self.logs.append(linea)
-                if "tunnel running" in linea.lower() or "connection established" in linea.lower():
-                    self.state = "RUNNING"
-                    self.claim_url = None
-                    if not self.public_address and not self._refresh_attempted:
-                        self._refresh_attempted = True
-                        asyncio.create_task(self._refrescar_direccion_demorado())
+                await self._procesar_linea_playit(linea)
         except (asyncio.CancelledError, RuntimeError):
             pass
+        finally:
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+            if self.daemon_process is proc:
+                self.state = "STOPPED"
+                self.daemon_process = None
+                self.logs.append("[PLAYIT] El proceso playitd se detuvo.")
 
     async def iniciar(self) -> bool:
         """Inicia playitd y conecta playit-cli (setup si falta playit.toml, attach si ya existe)."""
@@ -221,27 +247,7 @@ class PlayitTunnelManager:
 
                 linea = line_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
                 linea_limpia = re.sub(r"\x1b\[[0-9;]*m", "", linea)
-                self.logs.append(linea_limpia)
-
-                # Detectar enlace de vinculación
-                match_claim = re.search(r"https://playit\.gg/claim/[a-zA-Z0-9]+", linea_limpia)
-                if match_claim:
-                    self.claim_url = match_claim.group(0)
-                    self.state = "WAITING_CLAIM"
-
-                # Detectar dirección pública en la salida
-                match_dir = re.search(r"([a-zA-Z0-9\-\.]+\.(?:ply\.gg|playit\.gg)(?::\d+)?)", linea_limpia)
-                if match_dir:
-                    self.public_address = match_dir.group(1)
-                    self.state = "RUNNING"
-                    self.claim_url = None
-
-                if "tunnel running" in linea_limpia.lower() or "connection established" in linea_limpia.lower():
-                    self.state = "RUNNING"
-                    self.claim_url = None
-                    if not self.public_address and not self._refresh_attempted:
-                        self._refresh_attempted = True
-                        asyncio.create_task(self._refrescar_direccion_demorado())
+                await self._procesar_linea_playit(linea_limpia)
         except (asyncio.CancelledError, RuntimeError):
             pass
         finally:
@@ -250,9 +256,18 @@ class PlayitTunnelManager:
             except Exception:
                 pass
             if self.process is proc:
-                self.state = "STOPPED"
                 self.process = None
-                self.logs.append("[PLAYIT] El proceso del túnel se detuvo.")
+                # Si playitd sigue vivo con playit.toml, el túnel continúa activo aunque playit-cli termine
+                if self.daemon_process and self.daemon_process.returncode is None:
+                    if self.config_file.exists() and self.state == "STARTING":
+                        self.state = "RUNNING"
+                        self.claim_url = None
+                        if not self.public_address and not self._refresh_attempted:
+                            self._refresh_attempted = True
+                            asyncio.create_task(self._refrescar_direccion_demorado())
+                else:
+                    self.state = "STOPPED"
+                    self.logs.append("[PLAYIT] El proceso del túnel se detuvo.")
 
     async def _refrescar_direccion_demorado(self) -> None:
         """Espera unos segundos para consultar la lista de túneles si no apareció en stdout."""
