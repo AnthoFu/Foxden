@@ -638,10 +638,15 @@ def configurar_rutas(
             if motor != "bedrock":
                 config_mgr.asegurar_eula_aceptado()
             else:
-                # Playit.gg (RakNet) requiere transport=raknet en las versiones recientes de BDS
+                # Las versiones recientes de BDS (1.26+) requieren transport=nethernet y puerto UDP 19132
                 props_actuales = config_mgr.leer_propiedades()
-                if "transport" not in props_actuales:
-                    config_mgr.actualizar_propiedades({"transport": "raknet"})
+                ajustes_bedrock = {}
+                if props_actuales.get("transport") != "nethernet":
+                    ajustes_bedrock["transport"] = "nethernet"
+                if edicion_anterior == "java" or props_actuales.get("server-port") in (None, "", "25565"):
+                    ajustes_bedrock["server-port"] = "19132"
+                if ajustes_bedrock:
+                    config_mgr.actualizar_propiedades(ajustes_bedrock)
             version_guardada = f"{solicitud.version} ({solicitud.build})" if solicitud.build else solicitud.version
             settings_mgr.actualizar({
                 "target_jar": archivo_objetivo.name,

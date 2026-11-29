@@ -107,7 +107,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             </p>
             {isBedrock && (
               <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
-                🪨 Modo Bedrock: en tu panel de Playit.gg crea un túnel tipo <strong>Minecraft Bedrock (UDP puerto 19132)</strong>.
+                🪨 Modo Bedrock: en tu panel de Playit.gg crea un túnel <strong>Minecraft Bedrock (NetherNet)</strong> apuntando al puerto <strong>19132</strong>.
               </div>
             )}
           </div>
@@ -181,7 +181,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
 
           <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>{isBedrock ? 'Túnel UDP (RakNet)' : 'Encriptación TCP'}</span>
+            <span>{isBedrock ? 'Túnel Bedrock (NetherNet / UDP)' : 'Encriptación TCP'}</span>
           </div>
         </div>
 
