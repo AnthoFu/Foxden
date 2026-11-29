@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Globe, Copy, Check, ExternalLink, Play, Square, Terminal, ShieldCheck } from 'lucide-react';
+import { Globe, Copy, Check, ExternalLink, Play, Square, Terminal, ShieldCheck, RotateCcw } from 'lucide-react';
 import { api } from '../../services/api';
 import { ServerStatus } from '../../types';
 
@@ -44,6 +44,23 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
       onRefresh();
     } catch (err: any) {
       alert(`Error al detener túnel: ${err.message}`);
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  const manejarReiniciarTunel = async () => {
+    if (!window.confirm('Esto eliminará la configuración actual de Playit (playit.toml) para iniciar un agente y túnel desde cero. ¿Continuar?')) {
+      return;
+    }
+    setLoadingAction(true);
+    try {
+      await api.reiniciarTunel();
+      localStorage.removeItem('foxden_playit_alias');
+      setCustomAlias('');
+      onRefresh();
+    } catch (err: any) {
+      alert(`Error al reiniciar configuración de Playit: ${err.message}`);
     } finally {
       setLoadingAction(false);
     }
@@ -101,6 +118,16 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             >
               <Square className="w-3.5 h-3.5 fill-slate-300" />
               <span>Detener Túnel</span>
+            </button>
+
+            <button
+              onClick={manejarReiniciarTunel}
+              disabled={loadingAction}
+              title="Borra playit.toml para desvincular el agente actual y crear uno nuevo desde cero"
+              className="flex items-center gap-1.5 px-3 py-2 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-30 text-rose-300 rounded-lg text-xs font-semibold border border-rose-500/30 transition-all active:scale-95"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reiniciar desde 0</span>
             </button>
           </div>
         </div>

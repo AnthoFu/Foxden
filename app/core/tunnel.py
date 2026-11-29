@@ -222,6 +222,25 @@ class PlayitTunnelManager:
             self.process = None
             return True
 
+    async def reiniciar_configuracion(self) -> bool:
+        """Detiene el túnel y elimina playit.toml para permitir vincular un agente desde cero."""
+        if self.state != "STOPPED" or self.process is not None:
+            await self.detener()
+
+        async with self._lock:
+            if self.config_file.exists():
+                try:
+                    self.config_file.unlink()
+                except Exception:
+                    pass
+            self.claim_url = None
+            self.public_address = None
+            self._refresh_attempted = False
+            self.state = "STOPPED"
+            self.logs.clear()
+            self.logs.append("[PLAYIT] Configuración reiniciada. Inicia el túnel para generar un nuevo enlace de vinculación.")
+            return True
+
     def obtener_estado(self) -> dict:
         """Devuelve el estado estructurado del túnel para la API y el panel."""
         return {
@@ -236,6 +255,7 @@ class PlayitTunnelManager:
     ensure_binary_installed = asegurar_binario_instalado
     start = iniciar
     stop = detener
+    reset_config = reiniciar_configuracion
     get_status = obtener_estado
     refresh_public_address = refrescar_direccion_publica
     _read_tunnel_output = _leer_salida_tunel

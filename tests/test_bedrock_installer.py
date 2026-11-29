@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from app.core.config import ConfigManager
 from app.core.installer import ServerInstaller
 from app.core.process import MinecraftProcess
+from app.core.tunnel import PlayitTunnelManager
 from app.api.routes import detectar_informacion_software
 
 
@@ -123,6 +124,19 @@ class TestBedrockInstaller(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(resumen["white_list"])
         self.assertTrue(resumen["allow_cheats"])
         self.assertEqual(resumen["max_players"], 15)
+
+    async def test_tunnel_reiniciar_configuracion(self) -> None:
+        tun = PlayitTunnelManager(base_dir=self.server_dir.parent)
+        tun.config_file.write_text('secret_key = "vieja"\n', encoding="utf-8")
+        tun.public_address = "vieja.joinmc.link"
+        tun.claim_url = "https://playit.gg/claim/old"
+
+        exito = await tun.reiniciar_configuracion()
+        self.assertTrue(exito)
+        self.assertFalse(tun.config_file.exists())
+        self.assertIsNone(tun.public_address)
+        self.assertIsNone(tun.claim_url)
+        self.assertEqual(tun.state, "STOPPED")
 
 
 if __name__ == "__main__":

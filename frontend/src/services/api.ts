@@ -232,6 +232,14 @@ export const api = {
   },
 
   /**
+   * Reinicia la configuración de Playit (elimina playit.toml) para vincular un nuevo agente.
+   */
+  async reiniciarTunel(): Promise<any> {
+    const res = await fetchConAuth('/api/tunnel/reset', { method: 'POST' });
+    return manejarRespuesta<any>(res);
+  },
+
+  /**
    * Obtiene la lista de versiones de Minecraft disponibles para instalar.
    */
   async obtenerVersiones(tipoServidor: string, incluirSnapshots: boolean = false): Promise<{ server_type: string; versions: string[] }> {

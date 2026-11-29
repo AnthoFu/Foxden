@@ -373,6 +373,12 @@ def configurar_rutas(
             raise HTTPException(status_code=400, detail="El túnel no se encuentra en ejecución.")
         return {"status": "stopped", "tunnel": tunnel_mgr.obtener_estado()}
 
+    @enrutador_app.post("/tunnel/reset")
+    async def reiniciar_configuracion_tunel():
+        """Detiene el túnel y elimina playit.toml para vincular un agente desde cero."""
+        await tunnel_mgr.reiniciar_configuracion()
+        return {"status": "reset", "tunnel": tunnel_mgr.obtener_estado()}
+
     @enrutador_app.post("/server/start")
     async def iniciar_servidor():
         """Inicia el servidor de Minecraft previa verificación de instalación y JDK (Java) o binario nativo (Bedrock)."""
@@ -618,6 +624,17 @@ def configurar_rutas(
             )
             motor = solicitud.server_type.lower()
             edicion = "bedrock" if motor == "bedrock" else "java"
+            edicion_anterior = (settings_mgr.obtener("edition", "") or "").lower().strip()
+            if not edicion_anterior:
+                motor_anterior = (settings_mgr.obtener("installed_engine", "") or "").lower().strip()
+                if motor_anterior == "bedrock":
+                    edicion_anterior = "bedrock"
+                elif motor_anterior:
+                    edicion_anterior = "java"
+
+            if edicion_anterior and edicion_anterior != edicion:
+                await tunnel_mgr.reiniciar_configuracion()
+
             if motor != "bedrock":
                 config_mgr.asegurar_eula_aceptado()
             version_guardada = f"{solicitud.version} ({solicitud.build})" if solicitud.build else solicitud.version
