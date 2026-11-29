@@ -637,6 +637,11 @@ def configurar_rutas(
 
             if motor != "bedrock":
                 config_mgr.asegurar_eula_aceptado()
+            else:
+                # Playit.gg (RakNet) requiere transport=raknet en las versiones recientes de BDS
+                props_actuales = config_mgr.leer_propiedades()
+                if "transport" not in props_actuales:
+                    config_mgr.actualizar_propiedades({"transport": "raknet"})
             version_guardada = f"{solicitud.version} ({solicitud.build})" if solicitud.build else solicitud.version
             settings_mgr.actualizar({
                 "target_jar": archivo_objetivo.name,

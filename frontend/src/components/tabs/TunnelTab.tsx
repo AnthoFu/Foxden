@@ -67,6 +67,17 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
   };
 
   const direccionMostrada = tunnel?.public_address || customAlias;
+  const [bedrockHost, bedrockPort] = (() => {
+    if (!direccionMostrada) return ['', ''];
+    const ultimoDosPuntos = direccionMostrada.lastIndexOf(':');
+    if (ultimoDosPuntos > 0) {
+      return [
+        direccionMostrada.slice(0, ultimoDosPuntos),
+        direccionMostrada.slice(ultimoDosPuntos + 1),
+      ];
+    }
+    return [direccionMostrada, ''];
+  })();
 
   const manejarCopiar = () => {
     if (!direccionMostrada) return;
@@ -170,7 +181,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
 
           <div className="flex items-center gap-1.5 text-xs text-slate-400 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Encriptación TCP</span>
+            <span>{isBedrock ? 'Túnel UDP (RakNet)' : 'Encriptación TCP'}</span>
           </div>
         </div>
 
@@ -197,7 +208,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
         {isRunning && (
           <div className="bg-dark-750 border border-emerald-500/30 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between text-xs font-bold text-emerald-400 tracking-wider">
-              <span>DIRECCIÓN PÚBLICA DE CONEXIÓN</span>
+              <span>{isBedrock ? 'IP / DIRECCIÓN Y PUERTO DE CONEXIÓN (BEDROCK)' : 'DIRECCIÓN PÚBLICA DE CONEXIÓN'}</span>
               <a
                 href="https://playit.gg/manage/tunnels"
                 target="_blank"
@@ -210,6 +221,34 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             </div>
 
             {direccionMostrada ? (
+              isBedrock ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2 flex items-center gap-2 bg-dark-900 border border-dark-700 rounded-lg p-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 pl-2">IP / Host</span>
+                    <span className="flex-1 font-mono text-sm font-bold text-sky-400 px-2 truncate select-all">
+                      {bedrockHost}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(bedrockHost);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2500);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-xs font-semibold"
+                    >
+                      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>Copiar</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 bg-dark-900 border border-dark-700 rounded-lg p-2 px-3">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Puerto</span>
+                    <span className="font-mono text-sm font-bold text-amber-300 select-all">
+                      {bedrockPort || 'Ver en playit.gg'}
+                    </span>
+                  </div>
+                </div>
+              ) : (
               <div className="flex items-center gap-2 bg-dark-900 border border-dark-700 rounded-lg p-2">
                 <span className="flex-1 font-mono text-base font-bold text-sky-400 px-3 truncate select-all">
                   {direccionMostrada}
@@ -223,6 +262,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
                   <span>{copied ? '¡Copiado!' : 'Copiar'}</span>
                 </button>
               </div>
+              )
             ) : (
               <div className="p-4 bg-dark-900/60 rounded-lg border border-dark-700 text-center space-y-2">
                 <p className="text-xs text-slate-300">
@@ -240,7 +280,15 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
               </div>
             )}
             <p className="text-[11px] text-slate-400">
-              👉 Comparte esta dirección con tus amigos para que se conecten desde: <strong>Minecraft &gt; Multijugador &gt; Conexión Directa</strong>.
+              {isBedrock ? (
+                <>
+                  👉 En Minecraft Bedrock (teléfono/consola/PC), entra a <strong>Jugar &gt; Servidores &gt; Añadir servidor</strong> e ingresa la IP/Host y el Puerto asignado por Playit.gg (si no aparece el puerto aquí, cópialo de <code>playit.gg/manage/tunnels</code>).
+                </>
+              ) : (
+                <>
+                  👉 Comparte esta dirección con tus amigos para que se conecten desde: <strong>Minecraft &gt; Multijugador &gt; Conexión Directa</strong>.
+                </>
+              )}
             </p>
           </div>
         )}
