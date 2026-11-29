@@ -107,7 +107,7 @@ class PlayitTunnelManager:
             self._refresh_attempted = False
             self.logs.append(f"[PLAYIT] Iniciando proceso de túnel con configuración: {self.config_file}")
 
-            cmd = [str(ruta_bin), "--secret_path", str(self.config_file), "--stdout", "start"]
+            cmd = [str(ruta_bin), "--secret-path", str(self.config_file), "--stdout", "start"]
             try:
                 self.process = await asyncio.create_subprocess_exec(
                     *cmd,
@@ -185,7 +185,7 @@ class PlayitTunnelManager:
         try:
             proc = await asyncio.create_subprocess_exec(
                 str(self.ruta_binario),
-                "--secret_path",
+                "--secret-path",
                 str(self.config_file),
                 "tunnels",
                 "list",
