@@ -259,7 +259,7 @@ class PlayitTunnelManager:
                 self.process = None
                 # Si playitd sigue vivo con playit.toml, el túnel continúa activo aunque playit-cli termine
                 if self.daemon_process and self.daemon_process.returncode is None:
-                    if self.config_file.exists() and self.state == "STARTING":
+                    if self.config_file.exists() and self.state in ("STARTING", "WAITING_CLAIM"):
                         self.state = "RUNNING"
                         self.claim_url = None
                         if not self.public_address and not self._refresh_attempted:
