@@ -19,6 +19,9 @@ export const ConfigTab: React.FC = () => {
   const [whitelist, setWhitelist] = useState<string>('false');
   const [levelSeed, setLevelSeed] = useState<string>('');
 
+  const [isBedrock, setIsBedrock] = useState<boolean>(false);
+  const [allowCheats, setAllowCheats] = useState<string>('false');
+
   // Memory & Java
   const [minRam, setMinRam] = useState<number>(2);
   const [maxRam, setMaxRam] = useState<number>(4);
@@ -38,16 +41,20 @@ export const ConfigTab: React.FC = () => {
       try {
         const [configData, jdksData] = await Promise.all([api.obtenerConfiguracion(), api.obtenerJdks()]);
 
+        const bedrockActivo = configData.installed_engine === 'bedrock' || configData.edition === 'bedrock';
+        setIsBedrock(bedrockActivo);
+
         const s = configData.summary;
         if (s) {
           setMotd(s.motd || '');
-          setPort(s.server_port || 25565);
+          setPort(s.server_port || (bedrockActivo ? 19132 : 25565));
           setMaxPlayers(s.max_players || 20);
           setGamemode(s.gamemode || 'survival');
           setDifficulty(s.difficulty || 'easy');
           setOnlineMode(s.online_mode ? 'true' : 'false');
           setPvp(s.pvp ? 'true' : 'false');
           setWhitelist(s.white_list ? 'true' : 'false');
+          setAllowCheats(s.allow_cheats ? 'true' : 'false');
           setLevelSeed(s.level_seed || '');
         }
 
@@ -73,21 +80,39 @@ export const ConfigTab: React.FC = () => {
     setSaving(true);
     setSaveFeedback(null);
 
+    const propiedades: Record<string, string> = isBedrock
+      ? {
+          'server-name': motd,
+          'server-port': String(port),
+          'max-players': String(maxPlayers),
+          gamemode,
+          difficulty,
+          'online-mode': onlineMode,
+          'allow-list': whitelist,
+          'allow-cheats': allowCheats,
+          'level-seed': levelSeed.trim(),
+        }
+      : {
+          motd,
+          'server-port': String(port),
+          'max-players': String(maxPlayers),
+          gamemode,
+          difficulty,
+          'online-mode': onlineMode,
+          pvp,
+          'white-list': whitelist,
+          'level-seed': levelSeed.trim(),
+        };
+
     const payload = {
-      properties: {
-        motd,
-        'server-port': String(port),
-        'max-players': String(maxPlayers),
-        gamemode,
-        difficulty,
-        'online-mode': onlineMode,
-        pvp,
-        'white-list': whitelist,
-        'level-seed': levelSeed.trim(),
-      },
-      min_ram_gb: Number(minRam),
-      max_ram_gb: Number(maxRam),
-      selected_jdk: selectedJdk,
+      properties: propiedades,
+      ...(isBedrock
+        ? {}
+        : {
+            min_ram_gb: Number(minRam),
+            max_ram_gb: Number(maxRam),
+            selected_jdk: selectedJdk,
+          }),
       discord_enabled: discordEnabled,
       discord_webhook_url: discordWebhookUrl.trim(),
       discord_show_ip: discordShowIp,
@@ -286,7 +311,20 @@ export const ConfigTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Card 2: Memory & Java */}
+      {/* Card 2: Memory & Java (solo Java Edition) */}
+      {isBedrock ? (
+        <div className="bg-dark-800 border border-dark-700 rounded-xl p-6 shadow-md">
+          <div className="flex items-start gap-3">
+            <Cpu className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-base font-bold text-white">Motor Nativo Bedrock (Sin Java / JVM)</h2>
+              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                Minecraft Bedrock Dedicated Server se ejecuta de forma nativa en C++, por lo que no requiere configurar JDK ni límites de RAM JVM (-Xms / -Xmx).
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="bg-dark-800 border border-dark-700 rounded-xl p-6 shadow-md">
         <div className="border-b border-dark-700 pb-4 mb-6">
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -353,6 +391,7 @@ export const ConfigTab: React.FC = () => {
           </select>
         </div>
       </div>
+      )}
 
       {/* Card 3: Discord Notifications */}
       <div className="bg-dark-800 border border-dark-700 rounded-xl p-6 shadow-md">

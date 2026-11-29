@@ -26,6 +26,7 @@ export interface ServerStatus {
   software_info: SoftwareInfo;
   installed_version: string;
   installed_engine?: string;
+  edition?: 'java' | 'bedrock' | '';
   is_installed: boolean;
   active_jdk: string;
   tunnel: TunnelStatus;
@@ -43,6 +44,7 @@ export interface JdkInfo {
 
 export interface ServerSummaryConfig {
   server_port: number;
+  server_portv6?: number;
   motd: string;
   max_players: number;
   difficulty: string;
@@ -50,6 +52,7 @@ export interface ServerSummaryConfig {
   online_mode: boolean;
   pvp: boolean;
   white_list: boolean;
+  allow_cheats?: boolean;
   view_distance: number;
   level_seed?: string;
 }
@@ -60,6 +63,8 @@ export interface ServerFullConfig {
   min_ram_gb: number;
   max_ram_gb: number;
   target_jar: string;
+  installed_engine?: string;
+  edition?: 'java' | 'bedrock' | '';
   selected_jdk: string;
   discord_enabled: boolean;
   discord_webhook_url: string;

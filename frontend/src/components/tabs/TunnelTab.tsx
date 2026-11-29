@@ -15,6 +15,7 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
   const [savingAlias, setSavingAlias] = useState<boolean>(false);
 
   const tunnel = status?.tunnel;
+  const isBedrock = status?.installed_engine === 'bedrock' || status?.edition === 'bedrock' || status?.software_info?.type === 'bedrock';
   const tunnelState = tunnel?.state || 'STOPPED';
   const isRunning = tunnelState === 'RUNNING';
   const isWaitingClaim = tunnelState === 'WAITING_CLAIM';
@@ -76,6 +77,11 @@ export const TunnelTab: React.FC<TunnelTabProps> = ({ status, onRefresh }) => {
             <p className="text-xs text-slate-400 mt-1">
               Permite que tus amigos se conecten a tu servidor desde cualquier parte del mundo sin abrir puertos en tu router.
             </p>
+            {isBedrock && (
+              <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
+                🪨 Modo Bedrock: en tu panel de Playit.gg crea un túnel tipo <strong>Minecraft Bedrock (UDP puerto 19132)</strong>.
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

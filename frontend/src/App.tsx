@@ -21,11 +21,12 @@ import { api } from './services/api';
 
 interface DashboardProps {
   currentUser: string | null;
+  defaultTab?: 'console' | 'config' | 'versions' | 'mods' | 'tunnel';
   onLogout: () => void;
 }
 
-const DashboardApp: React.FC<DashboardProps> = ({ currentUser, onLogout }) => {
-  const [pestanaActiva, setPestanaActiva] = useState<'console' | 'config' | 'versions' | 'mods' | 'tunnel'>('console');
+const DashboardApp: React.FC<DashboardProps> = ({ currentUser, defaultTab = 'console', onLogout }) => {
+  const [pestanaActiva, setPestanaActiva] = useState<'console' | 'config' | 'versions' | 'mods' | 'tunnel'>(defaultTab);
   const [mostrarModalTunel, setMostrarModalTunel] = useState<boolean>(false);
 
   const {
@@ -165,6 +166,7 @@ export const App: React.FC = () => {
     setupRequired: boolean;
     authenticated: boolean;
     username: string | null;
+    initialTab?: 'console' | 'versions';
   }>({
     loading: true,
     setupRequired: false,
@@ -207,12 +209,13 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('foxden:unauthorized', alRecibirNoAutorizado);
   }, []);
 
-  const manejarExitoAuth = (username: string) => {
+  const manejarExitoAuth = (username: string, initialEdition?: 'java' | 'bedrock') => {
     setAuthState({
       loading: false,
       setupRequired: false,
       authenticated: true,
       username,
+      initialTab: initialEdition ? 'versions' : 'console',
     });
   };
 
@@ -256,6 +259,7 @@ export const App: React.FC = () => {
   return (
     <DashboardApp
       currentUser={authState.username}
+      defaultTab={authState.initialTab}
       onLogout={manejarCierreSesion}
     />
   );

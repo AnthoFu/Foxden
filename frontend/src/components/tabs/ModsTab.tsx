@@ -306,6 +306,33 @@ export const ModsTab: React.FC<ModsTabProps> = ({ status, onNavigateToInstaller 
 
   const totalActivos = mods.filter((m) => m.enabled).length;
   const totalDesactivados = mods.length - totalActivos;
+  const esBedrock = status?.installed_engine === 'bedrock' || status?.edition === 'bedrock' || status?.software_info?.type === 'bedrock';
+
+  if (esBedrock) {
+    return (
+      <div className="max-w-3xl mx-auto py-8">
+        <div className="bg-dark-800 border border-dark-700 rounded-2xl p-6 text-center space-y-3 shadow-md">
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto text-2xl">
+            🪨
+          </div>
+          <h2 className="text-lg font-bold text-white">Gestor de Mods no disponible en Bedrock</h2>
+          <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+            Los mods <code>.jar</code> de Modrinth (Fabric, Forge, NeoForge) solo funcionan en <strong>Minecraft Java Edition</strong>.
+            Bedrock utiliza Behavior Packs y Resource Packs (<code>.mcpack</code> / <code>.mcaddon</code>).
+          </p>
+          {onNavigateToInstaller && (
+            <button
+              type="button"
+              onClick={onNavigateToInstaller}
+              className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-fox-500 hover:bg-fox-600 text-white text-xs font-semibold transition-colors"
+            >
+              Ir a Versiones e Instalador
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">

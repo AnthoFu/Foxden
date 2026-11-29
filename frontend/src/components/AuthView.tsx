@@ -5,12 +5,12 @@
  */
 
 import React, { useState } from 'react';
-import { Lock, User, KeyRound, ShieldAlert, Eye, EyeOff, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import { Lock, User, KeyRound, ShieldAlert, Eye, EyeOff, ArrowRight, Loader2, CheckCircle2, Gamepad2, Cpu } from 'lucide-react';
 import { api } from '../services/api';
 
 interface AuthViewProps {
   setupRequired: boolean;
-  onAuthSuccess: (username: string) => void;
+  onAuthSuccess: (username: string, initialEdition?: 'java' | 'bedrock') => void;
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({ setupRequired, onAuthSuccess }) => {
@@ -20,6 +20,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ setupRequired, onAuthSuccess
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [setupStep, setSetupStep] = useState<'credentials' | 'edition'>('credentials');
+  const [createdUsername, setCreatedUsername] = useState<string>('');
+  const [selectedEdition, setSelectedEdition] = useState<'java' | 'bedrock'>('java');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +48,8 @@ export const AuthView: React.FC<AuthViewProps> = ({ setupRequired, onAuthSuccess
     try {
       if (setupRequired) {
         const res = await api.configurarAdmin({ username: userClean, password });
-        onAuthSuccess(res.username || userClean);
+        setCreatedUsername(res.username || userClean);
+        setSetupStep('edition');
       } else {
         const res = await api.iniciarSesion({ username: userClean, password });
         onAuthSuccess(res.username || userClean);
@@ -56,6 +60,109 @@ export const AuthView: React.FC<AuthViewProps> = ({ setupRequired, onAuthSuccess
       setLoading(false);
     }
   };
+
+  const handleEditionConfirm = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await api.actualizarConfiguracion({
+        edition: selectedEdition,
+        installed_engine: selectedEdition === 'bedrock' ? 'bedrock' : 'vanilla',
+      });
+      onAuthSuccess(createdUsername, selectedEdition);
+    } catch (err: any) {
+      setError(err.message || 'No se pudo guardar la edición seleccionada');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (setupStep === 'edition') {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-dark-900 px-4 py-8 select-none">
+        <div className="w-full max-w-lg bg-dark-800/90 border border-dark-700/80 rounded-2xl p-7 sm:p-8 backdrop-blur shadow-2xl relative overflow-hidden">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-fox-500 via-amber-500 to-fox-600" />
+
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase mb-2 bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+              <CheckCircle2 className="w-3 h-3" />
+              Paso 2 de 2 • Edición del Servidor
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              ¿Qué edición de Minecraft querés crear?
+            </h2>
+            <p className="text-xs text-slate-400 mt-1.5 max-w-md">
+              Elegí la edición inicial para tu servidor. Podés cambiarla en cualquier momento desde la pestaña Versiones e Instalador.
+            </p>
+          </div>
+
+          {error && (
+            <div className="mb-5 bg-rose-500/15 border border-rose-500/30 text-rose-300 rounded-xl p-3 text-xs flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="flex-1 leading-relaxed">{error}</div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+            <button
+              type="button"
+              onClick={() => setSelectedEdition('java')}
+              className={`text-left p-4 rounded-xl border transition-all ${
+                selectedEdition === 'java'
+                  ? 'bg-fox-500/15 border-fox-500 ring-1 ring-fox-500/40'
+                  : 'bg-dark-750/60 border-dark-700 hover:border-slate-500'
+              }`}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <Cpu className={`w-5 h-5 ${selectedEdition === 'java' ? 'text-fox-400' : 'text-slate-400'}`} />
+                <span className="font-bold text-sm text-white">Java Edition</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                PC / Mac / Linux. Soporta Vanilla, Fabric, Forge y NeoForge, mods de Modrinth y túnel TCP.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedEdition('bedrock')}
+              className={`text-left p-4 rounded-xl border transition-all ${
+                selectedEdition === 'bedrock'
+                  ? 'bg-emerald-500/15 border-emerald-500 ring-1 ring-emerald-500/40'
+                  : 'bg-dark-750/60 border-dark-700 hover:border-slate-500'
+              }`}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <Gamepad2 className={`w-5 h-5 ${selectedEdition === 'bedrock' ? 'text-emerald-400' : 'text-slate-400'}`} />
+                <span className="font-bold text-sm text-white">Bedrock Edition</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Consolas, Móviles y Windows. Servidor nativo oficial (BDS) sin Java y túnel UDP.
+              </p>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleEditionConfirm}
+            disabled={loading}
+            className="w-full py-2.5 px-4 rounded-xl font-semibold text-sm transition-all shadow-md bg-fox-500 hover:bg-fox-600 active:scale-[0.98] text-white flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Guardando preferencia...</span>
+              </>
+            ) : (
+              <>
+                <span>Continuar al Instalador</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-dark-900 px-4 py-8 select-none">

@@ -10,7 +10,9 @@ interface VersionsTabProps {
 
 export const VersionsTab: React.FC<VersionsTabProps> = ({ status, onInstalled }) => {
   const motorDetectado = status?.installed_engine || (status?.software_info?.type !== 'none' ? status?.software_info?.type : 'vanilla') || 'vanilla';
-  const [serverType, setServerType] = useState<string>(motorDetectado);
+  const edicionInicial: 'java' | 'bedrock' = status?.edition === 'bedrock' || motorDetectado === 'bedrock' ? 'bedrock' : 'java';
+  const [edition, setEdition] = useState<'java' | 'bedrock'>(edicionInicial);
+  const [serverType, setServerType] = useState<string>(edicionInicial === 'bedrock' ? 'bedrock' : motorDetectado);
   const [versions, setVersions] = useState<string[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<string>('');
   const [includeSnapshots, setIncludeSnapshots] = useState<boolean>(false);
@@ -24,14 +26,28 @@ export const VersionsTab: React.FC<VersionsTabProps> = ({ status, onInstalled })
   const [customBuild, setCustomBuild] = useState<string>('');
   const [loadingBuilds, setLoadingBuilds] = useState<boolean>(false);
 
-  // Sincronizar serverType inicial con el motor instalado
+  // Sincronizar serverType y edición inicial con el motor/edición instalados
   useEffect(() => {
-    if (status?.installed_engine) {
+    if (status?.edition === 'bedrock' || status?.installed_engine === 'bedrock' || status?.software_info?.type === 'bedrock') {
+      setEdition('bedrock');
+      setServerType('bedrock');
+    } else if (status?.installed_engine) {
+      setEdition('java');
       setServerType(status.installed_engine);
     } else if (status?.software_info?.type && status.software_info.type !== 'none') {
+      setEdition('java');
       setServerType(status.software_info.type);
     }
-  }, [status?.installed_engine, status?.software_info?.type]);
+  }, [status?.edition, status?.installed_engine, status?.software_info?.type]);
+
+  const manejarCambioEdicion = (nuevaEdicion: 'java' | 'bedrock') => {
+    setEdition(nuevaEdicion);
+    if (nuevaEdicion === 'bedrock') {
+      setServerType('bedrock');
+    } else if (serverType === 'bedrock') {
+      setServerType('vanilla');
+    }
+  };
 
   // Manual jars
   const [installedJars, setInstalledJars] = useState<string[]>([]);
@@ -245,11 +261,64 @@ export const VersionsTab: React.FC<VersionsTabProps> = ({ status, onInstalled })
         </div>
 
         <div className="space-y-5">
+          {/* Selector de Edición (Java vs Bedrock) */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+              Edición de Minecraft
+            </label>
+            <div className="grid grid-cols-2 gap-2 p-1 bg-dark-900 border border-dark-700 rounded-xl">
+              <button
+                type="button"
+                onClick={() => manejarCambioEdicion('java')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                  edition === 'java'
+                    ? 'bg-fox-500 text-white shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                ☕ Java Edition
+              </button>
+              <button
+                type="button"
+                onClick={() => manejarCambioEdicion('bedrock')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                  edition === 'bedrock'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                🪨 Bedrock Edition
+              </button>
+            </div>
+          </div>
+
+          {isInstalled && swInfo?.type && swInfo.type !== 'none' && ((edition === 'bedrock' && swInfo.type !== 'bedrock') || (edition === 'java' && swInfo.type === 'bedrock')) && (
+            <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-xl p-3 text-xs leading-relaxed">
+              ⚠️ Actualmente tienes instalado <strong>{swInfo.name}</strong>. Al descargar e instalar otra edición, se actualizará el motor activo del servidor.
+            </div>
+          )}
+
           {/* Engine Selector */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-              Tipo de Motor / Cargador
+              {edition === 'bedrock' ? 'Motor Nativo Bedrock' : 'Tipo de Motor / Cargador'}
             </label>
+            {edition === 'bedrock' ? (
+              <div className="p-3.5 rounded-xl border bg-emerald-500/10 border-emerald-500/50 shadow-md ring-1 ring-emerald-500/30 flex items-start gap-3">
+                <div className="w-9 h-9 p-1.5 bg-dark-800 rounded-lg shadow-inner flex items-center justify-center shrink-0">
+                  <span className="text-xl">🪨</span>
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sm text-white">Bedrock Dedicated Server (BDS)</span>
+                    <Check className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                    Servidor oficial nativo de Mojang/Microsoft para consolas, móviles y Windows. No requiere Java.
+                  </p>
+                </div>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 {
@@ -300,6 +369,7 @@ export const VersionsTab: React.FC<VersionsTabProps> = ({ status, onInstalled })
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           {/* Version Selector */}
@@ -336,7 +406,7 @@ export const VersionsTab: React.FC<VersionsTabProps> = ({ status, onInstalled })
                   onChange={(e) => setIncludeSnapshots(e.target.checked)}
                   className="rounded bg-dark-900 border-dark-700 text-fox-500 focus:ring-fox-500 w-4 h-4"
                 />
-                <span>Incluir snapshots / betas</span>
+                <span>{serverType === 'bedrock' ? 'Incluir versiones Preview' : 'Incluir snapshots / betas'}</span>
               </label>
             </div>
           </div>
