@@ -138,6 +138,19 @@ class TestBedrockInstaller(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(tun.claim_url)
         self.assertEqual(tun.state, "STOPPED")
 
+    async def test_tunnel_procesar_lineas_playit_v2(self) -> None:
+        tun = PlayitTunnelManager(base_dir=self.server_dir.parent)
+        await tun._procesar_linea_playit("Visit https://playit.gg/claim/abc123XYZ to claim")
+        self.assertEqual(tun.state, "WAITING_CLAIM")
+        self.assertEqual(tun.claim_url, "https://playit.gg/claim/abc123XYZ")
+
+        await tun._procesar_linea_playit("INFO playitd::daemon: playit connected; tunnels loaded tunnel_count=1")
+        self.assertEqual(tun.state, "RUNNING")
+        self.assertIsNone(tun.claim_url)
+
+        await tun._procesar_linea_playit("woody-elegant.tun.ply.gg:19132 => 127.0.0.1:19132")
+        self.assertEqual(tun.public_address, "woody-elegant.tun.ply.gg:19132")
+
 
 if __name__ == "__main__":
     unittest.main()

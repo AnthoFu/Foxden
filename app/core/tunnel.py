@@ -231,6 +231,15 @@ class PlayitTunnelManager:
                 return False
 
             self._reader_task = asyncio.create_task(self._leer_salida_tunel())
+
+            # Esperar brevemente a que playitd/playit-cli reporten RUNNING o WAITING_CLAIM
+            for _ in range(12):
+                if self.state != "STARTING":
+                    break
+                if self.daemon_process and self.daemon_process.returncode is not None:
+                    break
+                await asyncio.sleep(0.25)
+
             return True
 
     async def _leer_salida_tunel(self) -> None:
